@@ -265,8 +265,9 @@ export class RemoteWorkExecutorService {
     // A dispatch that names no mode still goes through the ceiling: the session would otherwise open
     // in the default `ask` un-narrowed, past a profile capped narrower (FR-07 review, problem 3).
     const wanted = ChatPermissionMode.safeParse(dispatch.permissionMode ?? 'ask')
+    if (!wanted.success) throw new Rejection('permission-widened', '这项工作要求的权限模式不合法')
     let permissionMode: string | undefined
-    if (wanted.success && this.options.narrowPermissionMode) {
+    if (this.options.narrowPermissionMode) {
       const narrowed = this.options.narrowPermissionMode(agent, wanted.data, dispatch.memberName, dispatch.memberId)
       if (!narrowed) throw new Rejection('permission-widened', '这项工作要求的权限超过本机智能体的权限上限')
       permissionMode = narrowed

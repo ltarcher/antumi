@@ -482,18 +482,21 @@ export function createRpcHandlers(
     if (!crossHostTeamsOn()) throw new Rejection('cross-host-teams-disabled', '跨主机团队未开启：请在设置中开启「跨主机节点」')
   }
   // Every method that belongs to the cross-host feature (FR-07 review, problem 6): the pairing, the
-  // cross-host works, the synced teams and the two read interfaces a paired node rides on. Off, they
-  // all refuse with the same reason, and the hello announces nothing. One set, checked in one place,
-  // so a new cross-host method cannot slip through by being missed at its handler.
+  // cross-host works and the synced teams. Off, they all refuse with the same reason, and the hello
+  // announces nothing. One set, checked in one place, so a new cross-host method cannot slip through
+  // by being missed at its handler.
   const crossHostMethods: ReadonlySet<RpcMethod> = new Set<RpcMethod>([
     ...(['list', 'add', 'installKey', 'connect', 'remove', 'confirm', 'refuse', 'answer', 'setBridgePath', 'setCallbackTarget', 'audit', 'auditExport', 'projects', 'workRoot', 'setWorkRoot', 'declaredProjects', 'setDeclaredProjects', 'shareRecentProjects', 'setShareRecentProjects', 'declaredRepos', 'addDeclaredRepo', 'removeDeclaredRepo', 'prepareDeclaredRepo', 'environment'] as const).map((name) => `peers.${name}` as RpcMethod),
     ...(['dispatch', 'prepareRepo', 'list', 'query', 'retry', 'cancel', 'refuse', 'sendBack', 'deliverResult', 'waiting', 'answerQuestion', 'stopWaiting', 'switchModel'] as const).map((name) => `remoteWorks.${name}` as RpcMethod),
     ...(['list', 'seen', 'handle', 'forward', 'answer'] as const).map((name) => `remoteWaits.${name}` as RpcMethod),
     ...(['get', 'save'] as const).map((name) => `remoteSettings.${name}` as RpcMethod),
-    ...(['push', 'remove', 'ownerRoleSync', 'list', 'permissions', 'setRemoteEdit'] as const).map((name) => `teamSync.${name}` as RpcMethod),
-    'system.environment',
-    'projects.list'
+    ...(['push', 'remove', 'ownerRoleSync', 'list', 'permissions', 'setRemoteEdit'] as const).map((name) => `teamSync.${name}` as RpcMethod)
   ])
+  // These two are also in PEER_METHODS, so a paired node reads declared projects and the executor's
+  // environment through them. The local client calls the same handlers for agent detection and MCP
+  // environment reads; gating them unconditionally would break those features whenever the switch
+  // is off. Guard them only on a peer connection, where guardPeerCall already applies.
+  const peerOnlySharedMethods: ReadonlySet<RpcMethod> = new Set<RpcMethod>(['system.environment', 'projects.list'])
   const channelService = (): ChannelService => {
     if (!channels) throw new Rejection('channels-unavailable')
     return channels
@@ -2635,13 +2638,13 @@ export function createRpcHandlers(
   // method refuses before its handler runs. The cast keeps the mapped RpcHandlers shape: the
   // wrapped entry is the method's own handler with the switch check in front of it.
   const gated = { ...handlers } as RpcHandlers
-  for (const method of crossHostMethods) {
+  for (const method of [...crossHostMethods, ...peerOnlySharedMethods]) {
     const entry = handlers[method] as (params: unknown, connection: Connection) => unknown
     // The switch check keeps the handler's own shape: a synchronous refusal stays synchronous (the
     // server awaits whatever a handler returns, and clients read both the same way), an async one
     // rejects rather than throws.
     ;(gated[method] as unknown) = (params: unknown, connection: Connection) => {
-      requireCrossHostTeams()
+      if (crossHostMethods.has(method) || connection.peer) requireCrossHostTeams()
       return entry(params, connection)
     }
   }

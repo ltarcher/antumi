@@ -459,7 +459,11 @@ describe('cross-host assembly in createRpcHandlers', () => {
     expect(reasonOf(() => h['peers.list']({}, local))).toBe('cross-host-teams-disabled')
     expect(reasonOf(() => h['teamSync.list']({}, local))).toBe('cross-host-teams-disabled')
     expect(reasonOf(() => h['remoteWorks.dispatch']({ squadRunId: id(1), memberId: id(2), peerId, ref: 'r-off', instruction: 'go', capability: 'develop' }, local))).toBe('cross-host-teams-disabled')
-    expect(reasonOf(() => h['projects.list']({}, local))).toBe('cross-host-teams-disabled')
+    // Shared read interfaces stay available to the local client when the switch is off (desktop
+    // agent detection and MCP environment reads use them); only a paired node's call is refused.
+    await expect(h['projects.list']({}, local)).resolves.toBeInstanceOf(Array)
+    expect(reasonOf(() => h['projects.list']({}, claimedConnection()))).toBe('cross-host-teams-disabled')
+    expect(reasonOf(() => h['system.environment']({}, claimedConnection()))).toBe('cross-host-teams-disabled')
     // And the hello announces nothing: a client that never turned it on sees no federated-squads.
     // No client is named — the local desktop, the plainest caller of all.
     const hello = await h['system.hello']({ protocolVersion: 20 }, local)

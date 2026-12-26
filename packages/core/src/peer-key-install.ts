@@ -290,7 +290,7 @@ function removeScript(keyLine: string): string {
   const key = shellQuote(keyLine)
   return 'if [ -f ~/.ssh/authorized_keys ]; then' +
     ` if grep -qxF ${key} ~/.ssh/authorized_keys; then` +
-    `   grep -vxF ${key} ~/.ssh/authorized_keys > ~/.ssh/authorized_keys.antumi-tmp && mv ~/.ssh/authorized_keys.antumi-tmp ~/.ssh/authorized_keys && echo ANTUMI_KEY_REMOVED;` +
+    `   grep -vxF ${key} ~/.ssh/authorized_keys > ~/.ssh/authorized_keys.antumi-tmp && chmod 600 ~/.ssh/authorized_keys.antumi-tmp && mv ~/.ssh/authorized_keys.antumi-tmp ~/.ssh/authorized_keys && echo ANTUMI_KEY_REMOVED;` +
     ' else echo ANTUMI_KEY_ABSENT; fi;' +
     ' else echo ANTUMI_KEY_ABSENT; fi'
 }
