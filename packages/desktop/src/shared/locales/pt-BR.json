@@ -3222,7 +3222,9 @@
     "declaredRepoBrowse": "Procurar",
     "declaredRepoReady": "Clonado e pronto",
     "declaredRepoNotReady": "Ainda não clonado; o primeiro despacho o cria",
-    "declaredRepoRetry": "Tentar clonar novamente"
+    "declaredRepoRetry": "Tentar clonar novamente",
+    "crossHostLabel": "Nós entre hosts",
+    "crossHostDescription": "Quando ativado, este computador pode parear com outros computadores e despachar trabalho entre hosts. Desativado por padrão; ativar ou desativar tem efeito completo após reconectar ao núcleo."
   },
   "NodeActivityEntry": {
     "title": "Atividade do nó"

@@ -4,10 +4,10 @@ import { askConfirm, askConfirmText } from '../confirm-dialog'
 import { canPickFolder, pickFolder } from '../desktop-bridge'
 import { coreOf } from '../hosts'
 import { useHostKey } from '../host-scope'
-import { loadPeers, setNodeActivityOpen, useCore, usePerform } from '../core-store'
+import { loadPeers, setChatSettings, setNodeActivityOpen, useCore, usePerform } from '../core-store'
 import { t } from '../i18n'
 import { agoText } from '../labels'
-import { SettingsGroup, SettingsRow } from './SettingsControls'
+import { SettingsGroup, SettingsRow, Toggle } from './SettingsControls'
 import { LaptopIcon } from './icons'
 import { PeerWorkflowDiagram } from './PeerWorkflowDiagram'
 import { PeerTeamTopologyDiagram } from './PeerTeamTopologyDiagram'
@@ -30,6 +30,11 @@ export function PeerSettings() {
   const peers = useCore((s) => s.peers) ?? []
   const [adding, setAdding] = useState(false)
   const [connecting, setConnecting] = useState<string | null>(null)
+  // The cross-host switch (FR-07 review, problem 6): the feature rides in the chat settings, off
+  // by default. It lives here rather than behind the section's own gate so the section can be
+  // found and turned on at all before a core ever announces the feature; the switch takes full
+  // effect once the connection is re-made (the feature list is a snapshot at hello).
+  const crossHostOn = useCore((s) => s.chatSettings?.crossHostTeamsEnabled === true)
 
   // The startup listing is asked once per connection and its failure is silent; when this page
   // opens while the store still holds nothing, ask again so a missed read does not read as
@@ -135,6 +140,13 @@ export function PeerSettings() {
       <PeerWorkExchangeDiagram />
 
       <SettingsGroup title={t('PeerSettings.title')} icon={<LaptopIcon />}>
+        <SettingsRow
+          label={t('PeerSettings.crossHostLabel')}
+          description={t('PeerSettings.crossHostDescription')}
+          control={(labelId) => (
+            <Toggle labelId={labelId} checked={crossHostOn} onChange={(next) => void setChatSettings(host, { crossHostTeamsEnabled: next })} />
+          )}
+        />
         <SettingsRow
           label={t('PeerSettings.add')}
           description={t('PeerSettings.addDescription')}

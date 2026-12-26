@@ -51,7 +51,7 @@ import { condensedReport, condensePrompt } from './source-report-prompt'
 import type { SourceUpdates } from './source-updates'
 import type { SourceService } from './source-service'
 import type { Connection, RpcHandlers } from './rpc-server'
-import type { Environment, RpcMethod } from '@antumi/protocol'
+import type { Environment, RpcMethod, RpcResult } from '@antumi/protocol'
 import { holdToChannelTools, ownsChannelTools, readsAgent, readsTask } from './rpc-server'
 import { fitMobileChatPage } from './mobile-chat-page'
 import { conversationOwnsProcess } from './agent-process-check'
@@ -422,7 +422,7 @@ export function createRpcHandlers(
     if (!wechat) throw new Rejection('wechat-unavailable')
     return wechat
   }
-  const hello = () => ({ protocolVersion: PROTOCOL_VERSION, serverVersion: packageJson.version, home: { path: homedir(), windows: process.platform === 'win32' }, worktreesDefault: worktrees.defaultRoot(), maxFrameBytes: RPC_MAX_FRAME_BYTES, hostId, hostName: hostName(), features: CORE_FEATURES.filter((feature) => (feature !== 'agent-proxy' || Boolean(agentProxy)) && (!['web-access', 'web-scan-sign-in'].includes(feature) || Boolean(web)) && (feature !== 'devices' || Boolean(devices)) && (feature !== 'milestones' || Boolean(milestones)) && (!['agent-profiles', 'agent-delegation-fast', 'mobile-agent-calls', 'agent-groups', 'agent-profile-deletion', 'agent-profile-active-deletion', 'agent-permissions', 'routine-profiles', 'agent-home', 'task-profiles', 'agent-work', 'source-profiles', 'agent-call-questions', 'agent-work-tools', 'agent-coordinator', 'agent-mobile', 'caller-permission-mode', 'read-only-by-instruction', 'agent-avatar', 'agent-profile-draft', 'agent-profile-markdown-url', 'agent-profile-markdown-folder'].includes(feature) || Boolean(profiles)) && (!['agent-memory', 'agent-memory-review', 'agent-memory-history', 'agent-memory-pending'].includes(feature) || Boolean(memories)) && (feature !== 'project-star' || Boolean(projectStar)) && (feature !== 'bookmarks' || Boolean(bookmarks)) && (feature !== 'browser-history' || Boolean(browserHistory)) && (feature !== 'browser-sites' || Boolean(browserSites)) && (!['pets', 'pets-ecosystem', 'pets-community-thumbnails'].includes(feature) || Boolean(pets)) && (!['squads', 'source-squads', 'squad-permission-mode', 'squad-member-modes', 'squad-member-mode-switch', 'squad-member-model-switch'].includes(feature) || Boolean(squads)) && (!['squad-calls', 'squad-call-projects'].includes(feature) || Boolean(squadCalls)) && (feature !== 'task-calls' || Boolean(taskCalls && profiles)) && pluginFeatureReady(feature, plugins, pluginParts) && (!['skills-library', 'skills-search', 'skills-activation', 'skills-import-folder', 'skills-learned'].includes(feature) || Boolean(skills)) && (feature !== 'mcp-servers' || Boolean(mcpServers)) && (feature !== 'small-model-stats' || Boolean(smallModels)) && (!['model-providers', 'model-provider-models', 'model-provider-gemini', 'new-api-quota-refresh', 'cc-switch-import'].includes(feature) || Boolean(modelProviders)) && (feature !== 'agent-accounts' || Boolean(accounts)) && (!['pull-requests', 'pull-requests-gitlab', 'pull-requests-cnb', 'pull-request-conversations', 'pull-request-watch'].includes(feature) || Boolean(pullRequests)) && (!['mobile', 'mobile-project-folders', 'mobile-draft-completions'].includes(feature) || Boolean(mobile)) && (feature !== 'mobile-push-harmony' || Boolean(mobile?.pushesToHarmony())) && (feature !== 'webhook-notices' || Boolean(webhooks)) && (feature !== 'wechat-remote' || Boolean(wechat)) && (feature !== 'wechat-agents' || Boolean(wechat && profiles)) && (!['channels', 'channel-readiness', 'channel-tasks', 'channel-task-reports', 'channel-task-cards', 'channel-platform-tools'].includes(feature) || Boolean(channels)) && (feature !== 'channel-task-profile' || Boolean(channels && profiles)) && (feature !== 'attachment-sweep' || Boolean(attachments.sweeper)) && (feature !== 'discussion-presets' || Boolean(discussionPresets)) && (feature !== 'coding-rules' || Boolean(codingRules)) && (feature !== 'config-transfer' || Boolean(configTransfer)) && (feature !== 'federated-squads' || Boolean(peers && remoteWorks && teamSync)) && (!['source-writeback', 'source-writeback-lanes', 'source-writeback-per-type'].includes(feature) || Boolean(writeback))) })
+  const hello = () => ({ protocolVersion: PROTOCOL_VERSION, serverVersion: packageJson.version, home: { path: homedir(), windows: process.platform === 'win32' }, worktreesDefault: worktrees.defaultRoot(), maxFrameBytes: RPC_MAX_FRAME_BYTES, hostId, hostName: hostName(), features: CORE_FEATURES.filter((feature) => (feature !== 'agent-proxy' || Boolean(agentProxy)) && (!['web-access', 'web-scan-sign-in'].includes(feature) || Boolean(web)) && (feature !== 'devices' || Boolean(devices)) && (feature !== 'milestones' || Boolean(milestones)) && (!['agent-profiles', 'agent-delegation-fast', 'mobile-agent-calls', 'agent-groups', 'agent-profile-deletion', 'agent-profile-active-deletion', 'agent-permissions', 'routine-profiles', 'agent-home', 'task-profiles', 'agent-work', 'source-profiles', 'agent-call-questions', 'agent-work-tools', 'agent-coordinator', 'agent-mobile', 'caller-permission-mode', 'read-only-by-instruction', 'agent-avatar', 'agent-profile-draft', 'agent-profile-markdown-url', 'agent-profile-markdown-folder'].includes(feature) || Boolean(profiles)) && (!['agent-memory', 'agent-memory-review', 'agent-memory-history', 'agent-memory-pending'].includes(feature) || Boolean(memories)) && (feature !== 'project-star' || Boolean(projectStar)) && (feature !== 'bookmarks' || Boolean(bookmarks)) && (feature !== 'browser-history' || Boolean(browserHistory)) && (feature !== 'browser-sites' || Boolean(browserSites)) && (!['pets', 'pets-ecosystem', 'pets-community-thumbnails'].includes(feature) || Boolean(pets)) && (!['squads', 'source-squads', 'squad-permission-mode', 'squad-member-modes', 'squad-member-mode-switch', 'squad-member-model-switch'].includes(feature) || Boolean(squads)) && (!['squad-calls', 'squad-call-projects'].includes(feature) || Boolean(squadCalls)) && (feature !== 'task-calls' || Boolean(taskCalls && profiles)) && pluginFeatureReady(feature, plugins, pluginParts) && (!['skills-library', 'skills-search', 'skills-activation', 'skills-import-folder', 'skills-learned'].includes(feature) || Boolean(skills)) && (feature !== 'mcp-servers' || Boolean(mcpServers)) && (feature !== 'small-model-stats' || Boolean(smallModels)) && (!['model-providers', 'model-provider-models', 'model-provider-gemini', 'new-api-quota-refresh', 'cc-switch-import'].includes(feature) || Boolean(modelProviders)) && (feature !== 'agent-accounts' || Boolean(accounts)) && (!['pull-requests', 'pull-requests-gitlab', 'pull-requests-cnb', 'pull-request-conversations', 'pull-request-watch'].includes(feature) || Boolean(pullRequests)) && (!['mobile', 'mobile-project-folders', 'mobile-draft-completions'].includes(feature) || Boolean(mobile)) && (feature !== 'mobile-push-harmony' || Boolean(mobile?.pushesToHarmony())) && (feature !== 'webhook-notices' || Boolean(webhooks)) && (feature !== 'wechat-remote' || Boolean(wechat)) && (feature !== 'wechat-agents' || Boolean(wechat && profiles)) && (!['channels', 'channel-readiness', 'channel-tasks', 'channel-task-reports', 'channel-task-cards', 'channel-platform-tools'].includes(feature) || Boolean(channels)) && (feature !== 'channel-task-profile' || Boolean(channels && profiles)) && (feature !== 'attachment-sweep' || Boolean(attachments.sweeper)) && (feature !== 'discussion-presets' || Boolean(discussionPresets)) && (feature !== 'coding-rules' || Boolean(codingRules)) && (feature !== 'config-transfer' || Boolean(configTransfer)) && (feature !== 'federated-squads' || (crossHostTeamsOn() && Boolean(peers && remoteWorks && teamSync))) && (!['source-writeback', 'source-writeback-lanes', 'source-writeback-per-type'].includes(feature) || Boolean(writeback))) })
   const presetService = (): DiscussionPresetService => {
     if (!discussionPresets) throw new Rejection('discussion-presets-unavailable')
     return discussionPresets
@@ -472,6 +472,28 @@ export function createRpcHandlers(
     if (!teamSync) throw new Rejection('team-sync-unavailable')
     return teamSync
   }
+  // Cross-host teams stay off until the user turns them on (FR-07 review, problem 6): the switch
+  // rides in the chat settings, off by default. An older core that never had the field reads as
+  // off too, so a stale client cannot reach a cross-host call by skipping the switch.
+  const crossHostTeamsOn = (): boolean => {
+    try { return chatSettings.current().crossHostTeamsEnabled === true } catch { return false }
+  }
+  const requireCrossHostTeams = (): void => {
+    if (!crossHostTeamsOn()) throw new Rejection('cross-host-teams-disabled', '跨主机团队未开启：请在设置中开启「跨主机节点」')
+  }
+  // Every method that belongs to the cross-host feature (FR-07 review, problem 6): the pairing, the
+  // cross-host works, the synced teams and the two read interfaces a paired node rides on. Off, they
+  // all refuse with the same reason, and the hello announces nothing. One set, checked in one place,
+  // so a new cross-host method cannot slip through by being missed at its handler.
+  const crossHostMethods: ReadonlySet<RpcMethod> = new Set<RpcMethod>([
+    ...(['list', 'add', 'installKey', 'connect', 'remove', 'confirm', 'refuse', 'answer', 'setBridgePath', 'setCallbackTarget', 'audit', 'auditExport', 'projects', 'workRoot', 'setWorkRoot', 'declaredProjects', 'setDeclaredProjects', 'shareRecentProjects', 'setShareRecentProjects', 'declaredRepos', 'addDeclaredRepo', 'removeDeclaredRepo', 'prepareDeclaredRepo', 'environment'] as const).map((name) => `peers.${name}` as RpcMethod),
+    ...(['dispatch', 'prepareRepo', 'list', 'query', 'retry', 'cancel', 'refuse', 'sendBack', 'deliverResult', 'waiting', 'answerQuestion', 'stopWaiting', 'switchModel'] as const).map((name) => `remoteWorks.${name}` as RpcMethod),
+    ...(['list', 'seen', 'handle', 'forward', 'answer'] as const).map((name) => `remoteWaits.${name}` as RpcMethod),
+    ...(['get', 'save'] as const).map((name) => `remoteSettings.${name}` as RpcMethod),
+    ...(['push', 'remove', 'ownerRoleSync', 'list', 'permissions', 'setRemoteEdit'] as const).map((name) => `teamSync.${name}` as RpcMethod),
+    'system.environment',
+    'projects.list'
+  ])
   const channelService = (): ChannelService => {
     if (!channels) throw new Rejection('channels-unavailable')
     return channels
@@ -924,7 +946,7 @@ export function createRpcHandlers(
   }
   sources.automatic?.setRepairStarter(startRepair)
 
-  return {
+  const handlers: RpcHandlers = {
     'support.starStatus': () => projectStar?.check() ?? { state: 'unavailable' },
     'support.star': ({ identity }) => projectStar?.star(identity) ?? { ok: false, problem: 'unavailable' },
     // A client that does not read GitLab links is sent none (pull-request-readers).
@@ -1108,7 +1130,7 @@ export function createRpcHandlers(
       // channel hub) the work falls back to the local queue, as before the reroute existed.
       const run = squadService().roster(id)
       const member = run?.squad.members.find((each) => each.id === memberId)
-      if (run && member?.nodeId && forward) {
+      if (run && member?.nodeId && forward && crossHostTeamsOn()) {
         // The executor takes the work under its ref and builds a session of its own (FR-03): it
         // needs to know which agent to run and which repository the work is about. Name the work id
         // here so the executor records it under the same id: its result rides back by that id and
@@ -2609,4 +2631,19 @@ export function createRpcHandlers(
     'danmaku.corpus': (params) => danmakuService().corpus(params),
     'danmaku.clearCorpus': ({ tone }) => danmakuService().clearCorpus(tone)
   }
+  // The user's switch gates the whole feature (FR-07 review, problem 6): off, every cross-host
+  // method refuses before its handler runs. The cast keeps the mapped RpcHandlers shape: the
+  // wrapped entry is the method's own handler with the switch check in front of it.
+  const gated = { ...handlers } as RpcHandlers
+  for (const method of crossHostMethods) {
+    const entry = handlers[method] as (params: unknown, connection: Connection) => unknown
+    // The switch check keeps the handler's own shape: a synchronous refusal stays synchronous (the
+    // server awaits whatever a handler returns, and clients read both the same way), an async one
+    // rejects rather than throws.
+    ;(gated[method] as unknown) = (params: unknown, connection: Connection) => {
+      requireCrossHostTeams()
+      return entry(params, connection)
+    }
+  }
+  return gated
 }

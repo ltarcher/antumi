@@ -3076,6 +3076,8 @@ export interface MessageValues {
   "PeerSettings.declaredRepoReady": NoValues
   "PeerSettings.declaredRepoNotReady": NoValues
   "PeerSettings.declaredRepoRetry": NoValues
+  "PeerSettings.crossHostLabel": NoValues
+  "PeerSettings.crossHostDescription": NoValues
   "NodeActivityEntry.title": NoValues
   "NodeActivityView.title": NoValues
   "NodeActivityView.subtitle": NoValues

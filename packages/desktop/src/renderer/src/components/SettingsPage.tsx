@@ -87,7 +87,7 @@ import { projectName } from './ProjectPicker'
 import { Segmented, SettingsGroup, SettingsRow, Stepper, Toggle } from './SettingsControls'
 import { WebhookSettings } from './WebhookSettings'
 import { MobileSettings, useMobileSupported } from './MobileSettings'
-import { PeerSettings, useFederatedSquadsSupported } from './PeerSettings'
+import { PeerSettings } from './PeerSettings'
 import { useDevicesSupported } from '../devices'
 import { DeviceSettings } from './DeviceSettings'
 import { BrowserNotificationsRow, useWebAccessSupported, WebAccessSettings } from './WebAccessSettings'
@@ -1487,7 +1487,6 @@ export function SettingsPage() {
   const browser = has(useBrowserSupported())
   const phones = has(useMobileSupported())
   const devices = useDevicesSupported()
-  const peers = has(useFederatedSquadsSupported())
   const webAccess = has(useWebAccessSupported())
   const webhooks = has(useCore((s) => s.rpc?.features.includes('webhook-notices') ?? false))
   const storage = has(useAttachmentSweepSupported())
@@ -1575,8 +1574,11 @@ export function SettingsPage() {
         }
         return [section]
       })
-    return [...own, ...(plugins ? [PLUGINS_SECTION] : []), ...sourcesSection(sources ?? [], away), ...(knowledge ? [KNOWLEDGE_SECTION] : []), ...(browser ? [BROWSER_SECTION] : []), ...(devices ? [DEVICES_SECTION] : []), ...(peers ? [PEER_SECTION] : []), ...(phones ? [MOBILE_SECTION] : []), ...(webAccess ? [WEB_ACCESS_SECTION] : []), ...(skills ? [SKILLS_SECTION] : []), ...(mcp ? [MCP_SECTION] : []), ...(configTransfer ? [CONFIG_TRANSFER_SECTION] : []), ...update, ...support, ...(wireLog ? [DEBUG_SECTION] : [])]
-  }, [sources, browser, devices, phones, webAccess, pet, voice, storage, knowledge, skills, mcp, configTransfer, sessionImport, workbenchImport, archive, isolation, accounts, modelProviders, agentProxy, chatCommands, codingRules, wireLog, plugins, run, permissions, antumiTools, backendLocation, loginItem, closeBehavior, language, peers, away])
+    // The cross-host section stays listed even when the core does not announce the feature yet: its
+    // switch is how the feature gets turned on, so it must be findable before that (FR-07 review,
+    // problem 6). The page itself hides what the connection cannot serve.
+    return [...own, ...(plugins ? [PLUGINS_SECTION] : []), ...sourcesSection(sources ?? [], away), ...(knowledge ? [KNOWLEDGE_SECTION] : []), ...(browser ? [BROWSER_SECTION] : []), ...(devices ? [DEVICES_SECTION] : []), PEER_SECTION, ...(phones ? [MOBILE_SECTION] : []), ...(webAccess ? [WEB_ACCESS_SECTION] : []), ...(skills ? [SKILLS_SECTION] : []), ...(mcp ? [MCP_SECTION] : []), ...(configTransfer ? [CONFIG_TRANSFER_SECTION] : []), ...update, ...support, ...(wireLog ? [DEBUG_SECTION] : [])]
+  }, [sources, browser, devices, phones, webAccess, pet, voice, storage, knowledge, skills, mcp, configTransfer, sessionImport, workbenchImport, archive, isolation, accounts, modelProviders, agentProxy, chatCommands, codingRules, wireLog, plugins, run, permissions, antumiTools, backendLocation, loginItem, closeBehavior, language, away])
   const requestedId = useWindow((state) => state.settingsSection)
   let activeId = requestedId ?? SECTIONS[0]?.id ?? ''
   if ((requestedId === 'run' && !run) || (requestedId === 'permissions' && !permissions)) activeId = 'run-permissions'

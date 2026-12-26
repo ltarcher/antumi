@@ -5,6 +5,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_APPROVAL_WAIT_MS, type RemoteWork } from '@antumi/protocol'
 import { AttachmentStore } from './attachment-store'
+import { ChatSettingsStore } from './chat-settings'
 import { ConversationService } from './conversation-service'
 import { ConversationStore } from './conversation-store'
 import { fakeChatDaemon, forgetTestChats } from './fake-chat-agent'
@@ -58,6 +59,7 @@ describe('cross-host assembly in createRpcHandlers', () => {
   let sources: SourceService
   let attachments: AttachmentStore
   let squads: SquadService
+  let chatSettings: ChatSettingsStore
   let peerId: string
   let work: RemoteWork
   const notices: WaitNotice[] = []
@@ -97,6 +99,11 @@ describe('cross-host assembly in createRpcHandlers', () => {
     taskService = new TaskService(tasks, projects, path.join(root, 'worktrees'), () => {}, attachments, chats)
     sources = new SourceService([], undefined!, undefined!, undefined!, taskService, tasks, attachments, undefined!)
     worktrees = new WorktreeService(path.join(root, 'worktrees'), taskService, () => {})
+    // Cross-host teams are off until the user turns them on (FR-07 review, problem 6); these tests
+    // are about the feature while it is on, so the switch is flipped here.
+    chatSettings = new ChatSettingsStore(path.join(root, 'chat-settings.json'), () => {})
+    await chatSettings.load()
+    await chatSettings.update({ crossHostTeamsEnabled: true })
     squads = new SquadService(squadStore, taskService, chats, { squad: () => {}, run: () => {} })
     squads.setWorkspaces({ root: path.join(root, 'worktrees'), setup: null })
     taskService.setSquads(squads)
@@ -160,8 +167,8 @@ describe('cross-host assembly in createRpcHandlers', () => {
   ): RpcHandlers => createRpcHandlers(
     taskService, chats, projects,
     undefined!, undefined!, undefined!, sources, { store: attachments, uploads: undefined! }, undefined!, worktrees,
-    undefined!, undefined!, undefined!, undefined!, undefined!, undefined!, undefined!, undefined!, undefined!,
-    undefined!, undefined!, undefined!, undefined!, undefined!,
+    undefined!, undefined!, undefined!, undefined!, undefined!, undefined!, chatSettings, undefined!, undefined!, undefined!,
+    undefined!, undefined!, undefined!, undefined!,
     undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
     undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
     undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
@@ -409,5 +416,44 @@ describe('cross-host assembly in createRpcHandlers', () => {
     h['peers.refuse']({ requestId: second.id }, local)
     expect(decisions).toEqual([{ requestId: open.id, kind: 'confirm' }, { requestId: second.id, kind: 'refuse' }])
     expect(peerStore.find(second.id)).toBeNull()
+  })
+
+  // The user's switch gates the whole feature (FR-07 review, problem 6): off by default, so a node
+  // that never opted in announces nothing and refuses every cross-host call, local ones untouched.
+  it('refuses every cross-host method and announces nothing while the switch is off', async () => {
+    // A fresh store that never turned the switch on reads as off, like an older core's missing field.
+    const settings = new ChatSettingsStore(path.join(root, 'chat-settings-off.json'), () => {})
+    await settings.load()
+    const h = createRpcHandlers(
+      taskService, chats, projects,
+      undefined!, undefined!, undefined!, sources, { store: attachments, uploads: undefined! }, undefined!, worktrees,
+      undefined!, undefined!, undefined!, undefined!, undefined!, undefined!, settings, undefined!, undefined!, undefined!,
+      undefined!, undefined!, undefined!, undefined!,
+      undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+      undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+      undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+      undefined, undefined, undefined, undefined,
+      peers, remoteWorks, undefined, undefined, undefined, undefined,
+      undefined, undefined,
+      undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+      undefined
+    )
+    const local = localConnection()
+    // Cross-host methods refuse with the switch's reason, before any of their own checks. A
+    // synchronous handler refuses synchronously, an async one rejects — the server awaits either.
+    const reasonOf = (call: () => unknown): string | null => {
+      try { call() } catch (error) { return (error as Rejection).reason }
+      return null
+    }
+    // The switch check runs before the handler's own body, so every refusal is synchronous — an
+    // async handler's promise never forms, its body never runs.
+    expect(reasonOf(() => h['peers.list']({}, local))).toBe('cross-host-teams-disabled')
+    expect(reasonOf(() => h['teamSync.list']({}, local))).toBe('cross-host-teams-disabled')
+    expect(reasonOf(() => h['remoteWorks.dispatch']({ squadRunId: id(1), memberId: id(2), peerId, ref: 'r-off', instruction: 'go', capability: 'develop' }, local))).toBe('cross-host-teams-disabled')
+    expect(reasonOf(() => h['projects.list']({}, local))).toBe('cross-host-teams-disabled')
+    // And the hello announces nothing: a client that never turned it on sees no federated-squads.
+    // No client is named — the local desktop, the plainest caller of all.
+    const hello = await h['system.hello']({ protocolVersion: 20 }, local)
+    expect(hello.features).not.toContain('federated-squads')
   })
 })

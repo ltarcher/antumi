@@ -3222,7 +3222,9 @@
     "declaredRepoBrowse": "选择目录",
     "declaredRepoReady": "已克隆就绪",
     "declaredRepoNotReady": "尚未克隆，首次派活会自动创建并拉取",
-    "declaredRepoRetry": "重试克隆"
+    "declaredRepoRetry": "重试克隆",
+    "crossHostLabel": "跨主机节点",
+    "crossHostDescription": "开启后，本机才能与其他电脑配对节点、派活跨机工作。默认关闭；开启或关闭后需重新连接核心才会完整生效。"
   },
   "NodeActivityEntry": {
     "title": "节点活动"

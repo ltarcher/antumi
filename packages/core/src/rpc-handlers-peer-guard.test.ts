@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { AttachmentStore } from './attachment-store'
+import { ChatSettingsStore } from './chat-settings'
 import { ConversationService } from './conversation-service'
 import { ConversationStore } from './conversation-store'
 import { fakeChatDaemon, forgetTestChats } from './fake-chat-agent'
@@ -53,6 +54,7 @@ describe('cross-host calls through PeerConnectionGuard', () => {
   let squads: SquadService
   let peerId: string
   let projectStore: PeerProjectStore
+  let chatSettings: ChatSettingsStore
   const daemon = fakeChatDaemon()
 
   beforeEach(async () => {
@@ -82,6 +84,11 @@ describe('cross-host calls through PeerConnectionGuard', () => {
     taskService = new TaskService(tasks, projects, path.join(root, 'worktrees'), () => {}, attachments, chats)
     sources = new SourceService([], undefined!, undefined!, undefined!, taskService, tasks, attachments, undefined!)
     worktrees = new WorktreeService(path.join(root, 'worktrees'), taskService, () => {})
+    // Cross-host teams are off until the user turns them on (FR-07 review, problem 6); these tests
+    // are about the feature while it is on, so the switch is flipped here.
+    chatSettings = new ChatSettingsStore(path.join(root, 'chat-settings.json'), () => {})
+    await chatSettings.load()
+    await chatSettings.update({ crossHostTeamsEnabled: true })
     squads = new SquadService(squadStore, taskService, chats, { squad: () => {}, run: () => {} })
     squads.setWorkspaces({ root: path.join(root, 'worktrees'), setup: null })
     taskService.setSquads(squads)
@@ -127,13 +134,13 @@ describe('cross-host calls through PeerConnectionGuard', () => {
     taskService, chats, projects,
     undefined!, undefined!, undefined!, sources, { store: attachments, uploads: undefined! }, undefined!, worktrees,
     // 11–24: browser … wire, gitChanged
-    undefined!, undefined!, undefined!, undefined!, undefined!, undefined!, undefined!, undefined!, undefined!,
+    undefined!, undefined!, undefined!, undefined!, undefined!, undefined!, chatSettings, undefined!, undefined!, undefined!,
     undefined!, undefined!, undefined!, undefined!,
-    // 25–58: squads(25) … configTransfer(58), 33 more optional params after squads
+    // 25–58: squads(25) … configTransfer(58), 34 params in total
     undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
     undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
     undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
-    undefined, undefined, undefined, undefined, undefined,
+    undefined, undefined, undefined, undefined,
     // 59–64: peers, remoteWorks, teamSync, pluginParts, webhooks, forward
     peers, remoteWorks, undefined, undefined, undefined, undefined,
     // 65: peerGuard

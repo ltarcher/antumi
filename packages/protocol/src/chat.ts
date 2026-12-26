@@ -182,7 +182,12 @@ export const ChatSettings = z.object({
   // Off by default so turning nothing on incurs zero UI or prompt overhead. Older cores omit it.
   codingRulesEnabled: z.boolean().optional(),
   // Plugin authors: load a plugin from a directory in place (plugins.installDev). Off by default.
-  pluginDeveloperMode: z.boolean().optional()
+  pluginDeveloperMode: z.boolean().optional(),
+  // Cross-host teams (feature federated-squads): the pairing, cross-host work and team sync stay
+  // off until the user turns them on. Off by default (FR-07 review, problem 6), so a node that
+  // never opted in announces no federated-squads and refuses every cross-host call. Older cores
+  // omit it; a client treats its absence as off.
+  crossHostTeamsEnabled: z.boolean().optional()
 })
 export type ChatSettings = z.infer<typeof ChatSettings>
 

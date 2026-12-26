@@ -6,6 +6,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Environment, type RemoteWork, type SquadRun, type SquadWork } from '@antumi/protocol'
 import { AttachmentStore } from './attachment-store'
+import { ChatSettingsStore } from './chat-settings'
 import { ConversationService } from './conversation-service'
 import { ConversationStore } from './conversation-store'
 import { fakeChatDaemon, forgetTestChats } from './fake-chat-agent'
@@ -64,6 +65,7 @@ describe('squads.dispatch cross-host reroute', () => {
   let taskId: string
   let attachments: AttachmentStore
   let sources: SourceService
+  let chatSettings: ChatSettingsStore
   const daemon = fakeChatDaemon()
   const localDispatch = vi.spyOn(SquadService.prototype, 'dispatch')
 
@@ -93,6 +95,11 @@ describe('squads.dispatch cross-host reroute', () => {
     taskService = new TaskService(tasks, projects, path.join(root, 'worktrees'), () => {}, attachments, chats)
     sources = new SourceService([], undefined!, undefined!, undefined!, taskService, tasks, attachments, undefined!)
     worktrees = new WorktreeService(path.join(root, 'worktrees'), taskService, () => {})
+    // Cross-host teams are off until the user turns them on (FR-07 review, problem 6); these tests
+    // are about the feature while it is on, so the switch is flipped here.
+    chatSettings = new ChatSettingsStore(path.join(root, 'chat-settings.json'), () => {})
+    await chatSettings.load()
+    await chatSettings.update({ crossHostTeamsEnabled: true })
     squads = new SquadService(squadStore, taskService, chats, { squad: () => {}, run: () => {} })
     squads.setWorkspaces({ root: path.join(root, 'worktrees'), setup: null })
     taskService.setSquads(squads)
@@ -157,8 +164,8 @@ describe('squads.dispatch cross-host reroute', () => {
   const handlers = (withForwarder: boolean, withGuard = false, cancelPusher?: (peerId: string, workId: string) => Promise<void>, waitHooks?: CrossHostWaitHooks, peerProjects?: (peerId: string) => Promise<string[]>, peerEnvironment?: (peerId: string) => Promise<Environment>, remoteExecutor?: RemoteWorkExecutorService, onPeerRemoved?: (peerId: string, nodeId: string | null) => Promise<void>, peerProjectStore?: PeerProjectStore, peerRepoClone?: (repo: { repoUrl: string; path: string }) => Promise<void>) => createRpcHandlers(
     taskService, chats, projects,
     undefined!, undefined!, undefined!, sources, { store: attachments, uploads: undefined! }, undefined!, worktrees,
-    undefined!, undefined!, undefined!, undefined!, undefined!, undefined!, undefined!, undefined!, undefined!,
-    undefined!, undefined!, undefined!, undefined!, undefined!, squads,
+    undefined!, undefined!, undefined!, undefined!, undefined!, undefined!, chatSettings, undefined!, undefined!, undefined!,
+    undefined!, undefined!, undefined!, undefined!, squads,
     undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
     undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
     undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,

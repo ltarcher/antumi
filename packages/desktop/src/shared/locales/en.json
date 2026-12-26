@@ -3222,7 +3222,9 @@
     "declaredRepoBrowse": "Browse",
     "declaredRepoReady": "Cloned and ready",
     "declaredRepoNotReady": "Not cloned yet; the first dispatch creates it",
-    "declaredRepoRetry": "Retry clone"
+    "declaredRepoRetry": "Retry clone",
+    "crossHostLabel": "Cross-host nodes",
+    "crossHostDescription": "When on, this computer may pair with other computers and dispatch work across hosts. Off by default; turning it on or off takes full effect after reconnecting to the core."
   },
   "NodeActivityEntry": {
     "title": "Node activity"

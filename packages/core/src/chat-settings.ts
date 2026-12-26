@@ -51,7 +51,8 @@ const DEFAULTS = {
   pullRequestAutoAccept: false,
   projectColors: {},
   codingRulesEnabled: false,
-  pluginDeveloperMode: false
+  pluginDeveloperMode: false,
+  crossHostTeamsEnabled: false
 } satisfies Required<ChatSettings>
 // What a new install starts with. Written at once, so it is what that install keeps; one from
 // before keeps what it had, even with no file yet.
@@ -116,7 +117,8 @@ const Saved = z.object({
   pullRequestAutoAccept: z.boolean().catch(DEFAULTS.pullRequestAutoAccept),
   projectColors: ProjectColors.transform(normalizeProjectColors).catch(DEFAULTS.projectColors),
   codingRulesEnabled: z.boolean().catch(DEFAULTS.codingRulesEnabled),
-  pluginDeveloperMode: z.boolean().catch(DEFAULTS.pluginDeveloperMode)
+  pluginDeveloperMode: z.boolean().catch(DEFAULTS.pluginDeveloperMode),
+  crossHostTeamsEnabled: z.boolean().catch(DEFAULTS.crossHostTeamsEnabled)
 }).catch(DEFAULTS)
 
 // Only the limits the user set apart from the default are kept and sent: a kind listed that an older
@@ -277,7 +279,8 @@ export class ChatSettingsStore {
       pullRequestAutoAccept: patch.pullRequestAutoAccept ?? this.settings.pullRequestAutoAccept,
       projectColors: patch.projectColors === undefined ? this.settings.projectColors : normalizeProjectColors(patch.projectColors),
       codingRulesEnabled: patch.codingRulesEnabled ?? this.settings.codingRulesEnabled,
-      pluginDeveloperMode: patch.pluginDeveloperMode ?? this.settings.pluginDeveloperMode
+      pluginDeveloperMode: patch.pluginDeveloperMode ?? this.settings.pluginDeveloperMode,
+      crossHostTeamsEnabled: patch.crossHostTeamsEnabled ?? this.settings.crossHostTeamsEnabled
     }
     const diskDefaultModels = Object.keys(this.preservedDefaultModels).length > 0
       ? { ...this.preservedDefaultModels, ...next.agentDefaultModels }
