@@ -1895,7 +1895,7 @@ const remoteExecutor = new RemoteWorkExecutorService(
     // the result and the turn's failure can be read back from what the member actually said.
     get: async (conversationId) => {
       const conversation = conversations.get(conversationId)
-      return { chat: conversation.chat ?? null, items: conversations.chatPage(conversationId).items }
+      return { chat: conversation.chat ?? null, items: conversations.chatPage(conversationId).items, workspacePath: conversation.workspacePath ?? null }
     },
     stop: async (conversationId) => { await conversations.stop(conversationId) },
     respond: async (conversationId, requestId, answer) => { await conversations.respond(conversationId, requestId, answer) }

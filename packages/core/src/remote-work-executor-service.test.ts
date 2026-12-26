@@ -24,14 +24,14 @@ describe('remote work executor service (FR-03)', () => {
   // The session a test stands in for the conversation service: which conversation was made, with
   // what, and what the first message said.
   const session = (opts: { capacity?: boolean } = {}) => {
-    const made: { agent: AgentKind; projects: string[]; deferStart: boolean; readOnly: boolean; permissionMode?: string; model?: string; modelProvider?: string; effort?: string; memberName?: string; memberId?: string }[] = []
+    const made: { agent: AgentKind; projects: string[]; deferStart: boolean; readOnly: boolean; permissionMode?: string; model?: string; modelProvider?: string; effort?: string; memberName?: string; memberId?: string; worktree?: boolean; branch?: string }[] = []
     const sent: { id: string; text: string; ref: string }[] = []
     let next = 0
     return {
       made, sent,
-      create: async (agent: AgentKind, projects: string[], _allowBypass: boolean | undefined, start: { deferStart?: boolean; readOnly?: boolean; permissionMode?: string; model?: string; modelProvider?: string; effort?: string; memberName?: string; memberId?: string }) => {
+      create: async (agent: AgentKind, projects: string[], _allowBypass: boolean | undefined, start: { deferStart?: boolean; readOnly?: boolean; permissionMode?: string; model?: string; modelProvider?: string; effort?: string; memberName?: string; memberId?: string; worktree?: boolean; branch?: string }) => {
         if (!opts.capacity && made.length === 0 && opts.capacity === false) throw new Rejection('agent-capacity', 'no capacity')
-        made.push({ agent, projects, deferStart: Boolean(start.deferStart), readOnly: Boolean(start.readOnly), permissionMode: start.permissionMode, model: start.model, modelProvider: start.modelProvider, effort: start.effort, memberName: start.memberName, memberId: start.memberId })
+        made.push({ agent, projects, deferStart: Boolean(start.deferStart), readOnly: Boolean(start.readOnly), permissionMode: start.permissionMode, model: start.model, modelProvider: start.modelProvider, effort: start.effort, memberName: start.memberName, memberId: start.memberId, worktree: start.worktree, branch: start.branch })
         return { id: id(++next) } as never
       },
       send: async (conversationId: string, text: string, _images: readonly string[], _queue: boolean, _steer: boolean, ref?: string) => {
@@ -175,6 +175,24 @@ describe('remote work executor service (FR-03)', () => {
     // arrives from anywhere else (main.ts). The executor's own call stays undefined.
     await executor.take(dispatch({ permissionMode: 'acceptEdits' }))
     expect(chats.made).toHaveLength(1)
+  })
+
+  it('runs a develop work in its own worktree, never switching the user checkout (FR-07 review, problem 4)', async () => {
+    const chats = session()
+    const store = works()
+    const repo = gitRepo()
+    await service(chats, store).take(dispatch({ repoPath: repo, capability: 'develop' }), id(5))
+    // The session is asked for a worktree on the work's own branch; the checkout stays put.
+    expect(chats.made[0]).toMatchObject({ worktree: true, branch: remoteWorkBranch(id(2), id(5)) })
+    expect(execFileSync('git', ['-C', repo, 'symbolic-ref', '--short', 'HEAD'], { encoding: 'utf8' }).trim()).toBe('main')
+  })
+
+  it('a read-only work does not ask for a worktree (FR-03)', async () => {
+    const chats = session()
+    const store = works()
+    const repo = gitRepo()
+    await service(chats, store).take(dispatch({ repoPath: repo, capability: 'readOnly' }), id(5))
+    expect(chats.made[0]).toMatchObject({ worktree: undefined, branch: undefined })
   })
 
   it('carries the dispatch\'s stable member id into the session it builds (FR-09)', async () => {

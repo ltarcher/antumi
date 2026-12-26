@@ -1,7 +1,7 @@
 import type { AgentKind, ChatItem, GitFacts, RemoteWorkDispatch } from '@antumi/protocol'
 import { ChatPermissionMode, DEFAULT_QUEUE_TIMEOUT_MS, isAgentKind } from '@antumi/protocol'
 import { readRemoteWorkGitFacts } from './delegation-worktree'
-import { createRemoteWorkBranch, remoteWorkBranch } from './remote-work-branch'
+import { remoteWorkBranch } from './remote-work-branch'
 import { Rejection } from './rejection'
 
 // The executor side of a cross-host work (docs/PRD 跨主机智能体团队, FR-03/FR-05): when the leader
@@ -23,6 +23,10 @@ export type RemoteSessionDeps = {
   create: (agent: AgentKind, projects: readonly string[], allowBypass: boolean | undefined, start: {
     deferStart?: boolean; readOnly?: boolean; title?: string
     permissionMode?: string; model?: string; modelProvider?: string; effort?: string; memberName?: string; memberId?: string
+    // A develop work on a repository runs in a worktree of its own on its own branch, so the
+    // user's checkout is never switched (FR-07 review, problem 4). An older caller without a work
+    // id keeps the current branch and passes neither.
+    worktree?: boolean; branch?: string
   }) => Promise<{ id: string }>
   // Puts the work's first message into the session it built.
   send: (conversationId: string, text: string, ref: string) => Promise<void>
@@ -31,7 +35,7 @@ export type RemoteSessionDeps = {
   // The session as it stands when the work's turn ends: its chat state and its chat items, so the
   // result can be read back from what the member actually said. Absent, a settled work carries no
   // result text and no turn failure, only its git facts.
-  get?: (conversationId: string) => Promise<{ chat: { turn: string; request?: { async?: boolean; requestId?: string; kind?: 'approval' | 'question'; title?: string } | null } | null; items: ChatItem[] }>
+  get?: (conversationId: string) => Promise<{ chat: { turn: string; request?: { async?: boolean; requestId?: string; kind?: 'approval' | 'question'; title?: string } | null } | null; items: ChatItem[]; workspacePath?: string | null }>
   // Stops the session on this node, used when the owner stops a cross-host work (FR-06/HC-04).
   stop?: (conversationId: string) => Promise<unknown>
   // Answers the member's approval or question in its own session (FR-04): only this node's owner
@@ -274,13 +278,21 @@ export class RemoteWorkExecutorService {
     const currentBranch = dispatch.repoPath ? await readBranch(dispatch.repoPath) : null
     // The branch is created before the session opens, so the member starts on its own branch and
     // never pushes it (FR-05/HC-01). A read-only work never switches the checkout's branch (FR-03).
+    // The branch is laid out in a worktree of its own (FR-07 review, problem 4): the member's
+    // session works there, and the user's checkout is never switched away from its own branch.
     const branch = dispatch.repoPath && dispatch.capability === 'develop'
-      ? (workId ? await createRemoteWorkBranch(dispatch.repoPath, remoteWorkBranch(dispatch.squadRunId, workId)) : currentBranch)
+      ? (workId ? remoteWorkBranch(dispatch.squadRunId, workId) : currentBranch)
       : currentBranch
+    // The commit the work starts from, read before the session lays out its worktree so the base is
+    // the checkout's HEAD the worktree branched from, not whatever it moved to since (FR-05).
+    const base = dispatch.repoPath ? await readHead(dispatch.repoPath) : null
     const projects = dispatch.repoPath ? [dispatch.repoPath] : []
     const conversation = await this.chats.create(agent, projects, undefined, {
       readOnly: dispatch.capability === 'readOnly', title: `跨机团队工作 ${dispatch.ref}`,
       memberId: dispatch.memberId,
+      // A develop work on a repository runs in its own worktree on its own branch; the checkout
+      // stays where the user left it. An older caller without a work id keeps the current branch.
+      ...(workId && dispatch.repoPath && dispatch.capability === 'develop' && branch ? { worktree: true, branch } : {}),
       ...(permissionMode ? { permissionMode } : {}),
       ...(dispatch.model ? { model: dispatch.model } : {}),
       ...(dispatch.modelProvider ? { modelProvider: dispatch.modelProvider } : {}),
@@ -288,11 +300,12 @@ export class RemoteWorkExecutorService {
       ...(dispatch.memberName ? { memberName: dispatch.memberName } : {})
     })
     await this.chats.send(conversation.id, remoteWorkPrompt(dispatch, branch, currentBranch), `remote-work:${dispatch.ref}`)
-    // The commit the work starts from, so its git facts count what the member added since (FR-05),
-    // kept with the session so a restarted executor counts from the same base.
-    const base = dispatch.repoPath ? await readHead(dispatch.repoPath) : null
+    // The worktree the session laid out is where the member committed, so its git facts read from
+    // there, not from the user's checkout (FR-07 review, problem 4). Kept with the session so a
+    // restarted executor counts from the same base.
+    const workDir = await this.chats.get?.(conversation.id).then((page) => page?.workspacePath ?? null).catch(() => null)
     this.sessionsStore.save(dispatch.squadRunId, dispatch.ref, conversation.id, workId ?? null, base)
-    this.sessions.set(conversation.id, { repoPath: dispatch.repoPath ?? null, base })
+    this.sessions.set(conversation.id, { repoPath: workDir ?? dispatch.repoPath ?? null, base })
     return { conversationId: conversation.id, branch }
   }
 
