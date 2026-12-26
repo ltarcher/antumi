@@ -140,6 +140,14 @@ export class PeerBridge {
   private channelIds = new Set<number>()
   // Frames the channel sent before the link to the local core was open.
   private waiting: string[] = []
+  // Rpc frames the channel sent before the pairing was decided. The link being open is not enough
+  // to relay them: until the pairing is decided and the loopback link claimed as the paired node's,
+  // the local core has no peer to serve (design §6.2), and a frame sent now would reach it
+  // unpaired (FR-07 review).
+  private unpaired: string[] = []
+  // Set once the pairing is decided (PAIR_CONFIRM on its way out) and, when the protocol version is
+  // known, the loopback link has been claimed: only then do frames relay.
+  private paired = false
   private nextId = 1
   private stoppedNow: (reason: Error | null) => void = () => {}
   stopped = new Promise<Error | null>((resolve) => { this.stoppedNow = resolve })
@@ -309,17 +317,32 @@ export class PeerBridge {
   // PEER_METHODS for that side. Sent before CONFIRM so the link is claimed before the initiator
   // sends its first rpc; ordered ahead of relayed frames on the same socket.
   private claimLink(peerId: string, direction: 'initiator' | 'executor' | undefined, nodeId: string): void {
-    if (this.options.protocolVersion === undefined) return
+    // The pairing is decided; frames held while undecided may go once the loopback link is claimed
+    // as the paired node's — the core then holds later frames to PEER_METHODS for this peer. The
+    // claim rides first and the held frames after it, on the same socket, in that order.
+    if (this.options.protocolVersion === undefined) {
+      // No protocol version means the bridge never claims the link (unit tests with stub links):
+      // the pairing decision itself is what releases the held frames.
+      this.paired = true
+      this.releaseUnpaired()
+      return
+    }
     void this.call('system.hello', {
       protocolVersion: this.options.protocolVersion,
       client: { kind: 'peer', peerId, nodeId, direction: direction ?? 'initiator' }
+    }).then(() => {
+      // The core has claimed the link: held frames may ride now.
+      this.paired = true
+      this.releaseUnpaired()
     }).catch((error: unknown) => this.fail(error instanceof Error ? error : new Error(String(error))))
   }
 
   // An rpc frame from the channel: forward it to the local core, and answer the channel with what
   // the core says (design §3.4). The core holds the whitelist and the audit; the bridge relays.
   // The id is remembered as the channel's, so the core's answer goes back on the channel rather
-  // than into a pending call. A frame that arrives before the link is open waits for it.
+  // than into a pending call. A frame that arrives before the link is open waits for it; one that
+  // arrives before the pairing is decided waits for that instead — a link without a claim has no
+  // peer behind it (FR-07 review).
   private relay(payload: unknown): void {
     const rpc = z.object({ rpc: z.object({ jsonrpc: z.literal('2.0'), id: z.number(), method: z.string(), params: z.unknown().optional() }) }).safeParse(payload)
     if (!rpc.success) return
@@ -327,8 +350,25 @@ export class PeerBridge {
       this.waiting.push(JSON.stringify(rpc.data.rpc))
       return
     }
+    if (!this.paired) {
+      this.unpaired.push(JSON.stringify(rpc.data.rpc))
+      return
+    }
     this.channelIds.add(rpc.data.rpc.id)
     this.link.send(JSON.stringify(rpc.data.rpc))
+  }
+
+  // Releases the frames held while the pairing was undecided, now that the loopback link is
+  // claimed. The ids go back on the channel with the core's answers, as relayed frames do.
+  private releaseUnpaired(): void {
+    for (const frame of this.unpaired.splice(0)) {
+      let parsed: unknown
+      try { parsed = JSON.parse(frame) } catch { continue }
+      const rpc = z.object({ jsonrpc: z.literal('2.0'), id: z.number(), method: z.string(), params: z.unknown().optional() }).safeParse(parsed)
+      if (!rpc.success) continue
+      this.channelIds.add(rpc.data.id)
+      this.link?.send(frame)
+    }
   }
 
   // A frame the local core sent back: an answer to a call the bridge made, the channel's answer

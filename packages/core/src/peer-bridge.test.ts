@@ -476,6 +476,11 @@ describe('PeerBridge link claim (FR-07/FR-10)', () => {
           sent.push(frame)
           let call: { method?: string; id?: number } | null = null
           try { call = JSON.parse(frame) } catch { return }
+          if (call?.method === 'system.hello' && typeof call.id === 'number') {
+            // The real core claims the link and answers; held rpc frames ride after this.
+            setTimeout(() => receive?.(JSON.stringify({ jsonrpc: '2.0', id: call.id, result: { ok: true } })), 5)
+            return
+          }
           if (call?.method !== 'peers.answer' || typeof call.id !== 'number') return
           setTimeout(() => receive?.(JSON.stringify({
             jsonrpc: '2.0', id: call.id,
@@ -526,6 +531,57 @@ describe('PeerBridge link claim (FR-07/FR-10)', () => {
     expect(hello?.params?.client).toMatchObject({ peerId: 'req-1', nodeId: 'node-a', direction: 'executor' })
     stdin.write(encodeFrame({ type: PEER_WIRE_RPC, payload: { rpc: { jsonrpc: '2.0', id: 1, method: 'remoteWorks.dispatch', params: {} } } }))
     await vi.waitFor(() => expect(sent.some((frame) => frame.includes('remoteWorks.dispatch'))).toBe(true))
+    await bridge.stop()
+  })
+
+  it('holds an rpc frame until the loopback link is claimed, then releases it (FR-07 review)', async () => {
+    seedHome()
+    const stdin = new PassThrough()
+    const stdout = new PassThrough()
+    const seen = collect(stdout)
+    const sent: string[] = []
+    const local = linkAnswering('paired', sent)
+    // system.hello (the claim) answers only when the test releases it: the window where the link is
+    // open but not yet claimed is exactly the one the fix closes.
+    let releaseClaim: (() => void) | null = null
+    const claimReleased = new Promise<void>((resolve) => { releaseClaim = resolve })
+    const bridge = new PeerBridge({
+      stdin, stdout, protocolVersion: 20,
+      connect: async () => ({
+        send: (frame: string) => {
+          sent.push(frame)
+          let call: { method?: string; id?: number } | null = null
+          try { call = JSON.parse(frame) } catch { return }
+          if (call?.method === 'peers.answer' && typeof call.id === 'number') {
+            setTimeout(() => local.receive(JSON.stringify({
+              jsonrpc: '2.0', id: call.id,
+              result: { id: 'req-1', name: 'Laptop', target: 'me@laptop', autoAccept: false, nodeId: 'node-a', publicKeyFingerprint: 'fp-a', direction: 'inbound', status: 'paired', revokedAt: null, lastContactAt: 0, createdAt: 0, bridgePath: null }
+            })), 5)
+          } else if (call?.method === 'system.hello') {
+            // Claim stays in flight until released: relayed frames must wait for it.
+            claimReleased.then(() => {
+              if (typeof call?.id === 'number') local.receive(JSON.stringify({ jsonrpc: '2.0', id: call.id, result: { ok: true } }))
+            })
+          } else if (call?.method === 'remoteWorks.dispatch' && typeof call.id === 'number') {
+            setTimeout(() => local.receive(JSON.stringify({ jsonrpc: '2.0', id: call.id, result: { id: 'work-1', state: 'running' } })), 5)
+          }
+        },
+        close: () => {},
+        closed: local.closed,
+        onMessage: (handler: (frame: string) => void) => { local.receive = handler }
+      })
+    })
+    writeConfig(stdin, configText(), { type: PEER_WIRE_HELLO, payload: { hello: { ...initiator, pairing } } })
+    await vi.waitFor(() => expect(seen.some((frame) => frame.type === PEER_WIRE_PAIR_CONFIRM)).toBe(true))
+    // The pairing is decided and the link is open, but the claim is still in flight: a frame sent
+    // now must not reach the core — it has no peer to serve it.
+    stdin.write(encodeFrame({ type: PEER_WIRE_RPC, payload: { rpc: { jsonrpc: '2.0', id: 7, method: 'remoteWorks.dispatch', params: {} } } }))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(sent.some((frame) => frame.includes('remoteWorks.dispatch'))).toBe(false)
+    // Once the core claims the link the frame is released, and the answer rides back on the channel.
+    releaseClaim?.()
+    await vi.waitFor(() => expect(sent.some((frame) => frame.includes('remoteWorks.dispatch'))).toBe(true))
+    await vi.waitFor(() => expect(seen.some((frame) => frame.type === PEER_WIRE_RPC)).toBe(true))
     await bridge.stop()
   })
 })
