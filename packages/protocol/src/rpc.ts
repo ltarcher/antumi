@@ -694,7 +694,10 @@ export const rpcMethods = {
   // handshake carries the request to the far node and waits for its owner's decision. Local-only:
   // never added to PEER_METHODS.
   'peers.connect': { params: z.object({ id: z.string().uuid() }), result: Ok },
-  'peers.remove': { params: z.object({ id: z.string().uuid() }), result: Ok },
+  // Revoking a pairing. With the far node's password, this machine's public key is removed from
+  // that node's authorized_keys as well, so a revoked pairing leaves no key standing in (FR-07
+  // review, problem 5). Local-only: never added to PEER_METHODS.
+  'peers.remove': { params: z.object({ id: z.string().uuid(), password: z.string().min(1).max(500).optional() }), result: Ok },
   // The other node's answer to a pairing request: its identity, or a refusal (FR-01). Local-only:
   // the owner on this computer confirms or refuses; a paired node never reaches these over the wire.
   'peers.confirm': { params: z.object({ requestId: z.string().min(1).max(200), nodeId: z.string().trim().min(1).max(200), publicKeyFingerprint: z.string().trim().min(1).max(500) }), result: Ok },
@@ -721,6 +724,10 @@ export const rpcMethods = {
   // recently used projects `projects.list` sends to paired nodes. Local-only — never in PEER_METHODS.
   'peers.declaredProjects': { params: z.object({}), result: z.array(z.string().trim().min(1).max(2000)) },
   'peers.setDeclaredProjects': { params: z.object({ paths: z.array(z.string().trim().min(1).max(2000)).max(50) }), result: z.array(z.string().trim().min(1).max(2000)) },
+  // Whether recently used projects ride along across the channel (FR-07 review, problem 5): off by
+  // default, so an unrequested path never crosses the peer channel. Local-only, never in PEER_METHODS.
+  'peers.shareRecentProjects': { params: z.object({}), result: z.boolean() },
+  'peers.setShareRecentProjects': { params: z.object({ share: z.boolean() }), result: z.boolean() },
   // FR-03/HC-02: Git-backed declarations on this node — the operator supplies a Git URL and a local
   // working directory, and core creates the directory and clones it. Only the directory path is
   // declared to paired nodes; repoUrl stays local. All four methods are local-only, never in PEER_METHODS.

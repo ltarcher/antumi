@@ -73,7 +73,7 @@ import type { ChatCommandStore } from './chat-commands'
 import type { CodingRuleService } from './coding-rule-service'
 import type { ConfigTransferService } from './config-transfer'
 import type { PeerService } from './peer-service'
-import { installPeerKey, nodePeerKeyHost } from './peer-key-install'
+import { installPeerKey, nodePeerKeyHost, removePeerKey } from './peer-key-install'
 import { peerChannelTransient } from './peer-channel-hub'
 import type { PeerConnectionGuard } from './peer-connection-guard'
 import { remoteWorkFailureOf, type RemoteWorkService } from './remote-work-service'
@@ -318,12 +318,18 @@ export function createRpcHandlers(
     if (peerRepoClone) await peerRepoClone(repo)
     else await ensurePeerRepoReady(repo, antumiHome())
   }
+  // The project paths this node declares to paired nodes (FR-03/HC-02). Only what the operator
+  // declared is declared: a recent project rides along only when the operator opted in to sharing
+  // recent projects (FR-07 review, problem 5) — an unrequested path never crosses the channel.
   const declaredProjects = async (): Promise<string[]> => {
+    if (!peerProjectStore) return []
     const recent: string[] = []
-    for (const item of projects.recent()) {
-      if (existsSync(item) && await isGitCheckout(item)) recent.push(item)
+    if (peerProjectStore.shareRecentProjects()) {
+      for (const item of projects.recent()) {
+        if (existsSync(item) && await isGitCheckout(item)) recent.push(item)
+      }
     }
-    return peerProjectStore ? peerProjectStore.declared(recent) : recent
+    return peerProjectStore.declared(recent)
   }
   // 方案 A (FR-03/HC-02): the initiator names a Git URL and a relative repo name; this node
   // derives the path under its pre-authorized root, clones it, and declares the path back via
@@ -1269,12 +1275,27 @@ export function createRpcHandlers(
       await peerConnect(id)
       return OK
     },
-    'peers.remove': async ({ id }) => {
+    // Revoking a pairing (FR-01/FR-09/MC-04): the live pair's sync state is cleared, the record
+    // goes revoked, and — when the operator gave the far node's password — this machine's public
+    // key is removed from that node's authorized_keys too, so a revoked pairing leaves no key
+    // standing in (FR-07 review, problem 5). The removal is best-effort: a node that cannot be
+    // reached or refuses the password never blocks the revoke; the outcome rides the audit trail.
+    'peers.remove': async ({ id, password }, connection) => {
+      if (connection.peer) throw new Rejection('not-allowed', '该方法不在跨机白名单内')
       const held = peerService().get(id)
       // Only a live pairing has sync state to clear: a revoked record was cleaned up when it was
       // revoked and a request that never paired has nothing to drop (FR-01/FR-09).
       if (held.status === 'paired' && onPeerRemoved) await onPeerRemoved(id, held.nodeId)
       peerService().remove(id)
+      if (password && held.status === 'paired') {
+        try {
+          await removePeerKey(held.target, password, nodePeerKeyHost())
+          peerService().recordAudit('peer_key_cleanup', id, { target: held.target, result: 'removed' })
+        } catch (error) {
+          const reason = error instanceof Rejection ? error.reason : 'peer-key-remove'
+          peerService().recordAudit('peer_key_cleanup', id, { target: held.target, result: 'failed', reason })
+        }
+      }
       return OK
     },
     'peers.confirm': ({ requestId, nodeId, publicKeyFingerprint }, connection) => { if (connection.peer) throw new Rejection('not-allowed', '该方法不在跨机白名单内'); guardPeerCall(connection, 'peers.confirm'); peerService().confirm({ requestId, nodeId, publicKeyFingerprint }); pairPusher?.(requestId, 'confirm'); return OK },
@@ -1306,6 +1327,13 @@ export function createRpcHandlers(
     'peers.setDeclaredProjects': async ({ paths }) => {
       if (!peerProjectStore) throw new Rejection('channel-unavailable', '节点通道不可用')
       return peerProjectStore.set(paths)
+    },
+    // Whether recently used projects ride along across the channel (FR-07 review, problem 5): off
+    // by default, so an unrequested path never crosses the peer channel.
+    'peers.shareRecentProjects': () => peerProjectStore ? peerProjectStore.shareRecentProjects() : false,
+    'peers.setShareRecentProjects': async ({ share }) => {
+      if (!peerProjectStore) throw new Rejection('channel-unavailable', '节点通道不可用')
+      return peerProjectStore.setShareRecentProjects(share)
     },
     'peers.declaredRepos': () => peerProjectStore ? peerProjectStore.declaredRepos().map((repo) => ({ ...repo, ready: peerRepoReady(repo.path) })) : [],
     'peers.addDeclaredRepo': async ({ repoUrl, path: workDir }) => {

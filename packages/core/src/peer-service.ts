@@ -314,4 +314,9 @@ export class PeerService {
   auditExport(): PeerAuditEvent[] {
     return this.audit.export()
   }
+  // Records one event of the trail (FR-10), for a handler that leaves a mark without a pairing
+  // change of its own — the key-cleanup outcome of a revoke, for instance.
+  recordAudit(kind: PeerAuditKind, peerId: string | null, data: Record<string, unknown>): void {
+    this.audit.record({ kind, peerId, data })
+  }
 }

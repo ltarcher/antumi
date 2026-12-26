@@ -62,6 +62,28 @@ describe('peer project declarations (FR-03/HC-02)', () => {
     }
   })
 
+  it('keeps recent-project sharing off by default and persists the opt-in (FR-07 review, problem 5)', async () => {
+    const dir = root()
+    try {
+      const file = path.join(dir, 'peer-projects.json')
+      const store = new PeerProjectStore(file)
+      await store.load()
+      // An unrequested path never crosses the channel until the operator says so.
+      expect(store.shareRecentProjects()).toBe(false)
+      expect(await store.setShareRecentProjects(true)).toBe(true)
+      expect(store.shareRecentProjects()).toBe(true)
+      const reopened = new PeerProjectStore(file)
+      await reopened.load()
+      expect(reopened.shareRecentProjects()).toBe(true)
+      expect(await reopened.setShareRecentProjects(false)).toBe(false)
+      const closed = new PeerProjectStore(file)
+      await closed.load()
+      expect(closed.shareRecentProjects()).toBe(false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('persists the cross-host work root and Git URL allowlist across restarts', async () => {
     const dir = root()
     try {

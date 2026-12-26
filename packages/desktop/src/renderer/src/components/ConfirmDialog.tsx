@@ -16,13 +16,14 @@ function ConfirmForm() {
   const submit = useRef<HTMLButtonElement>(null)
   const asking = useConfirmDialog((state) => state.asking)
   const [ticked, setTicked] = useState(() => asking?.options?.map((option) => option.checked) ?? [])
+  const [text, setText] = useState(() => asking?.text?.initial ?? '')
   useEffect(() => {
     dialog.current?.showModal()
     if (useConfirmDialog.getState().asking?.focusConfirm) submit.current?.focus()
     return () => dialog.current?.close()
   }, [])
   if (!asking) return null
-  const { message, confirm, cancel, danger, focusConfirm, options, content, answer } = asking
+  const { message, confirm, cancel, danger, focusConfirm, options, content, text: textRequest, answer } = asking
   const { title, body } = asking.title ? { title: asking.title, body: message } : confirmParts(message)
   return <dialog ref={dialog} className="modal confirm-dialog" data-danger={danger || undefined} aria-labelledby="confirm-dialog-title" aria-describedby={body ? 'confirm-dialog-body' : undefined} onCancel={(event) => { event.preventDefault(); answer(false) }}>
     <form className="confirm-dialog-body"
@@ -30,13 +31,25 @@ function ConfirmForm() {
         // The Enter that opened the dialog can still be held down.
         if (danger && focusConfirm && event.key === 'Enter' && event.repeat) event.preventDefault()
       }}
-      onSubmit={(event) => { event.preventDefault(); answer(true, ticked) }}
+      onSubmit={(event) => { event.preventDefault(); answer(true, ticked, text) }}
     >
       {danger && <span className="confirm-dialog-icon" aria-hidden="true"><WarningIcon /></span>}
       <div className="confirm-dialog-text">
         <h2 id="confirm-dialog-title">{title}</h2>
         {body && <p id="confirm-dialog-body">{body}</p>}
         {content}
+        {textRequest && (
+          <label className="confirm-dialog-option">
+            {textRequest.label && <span>{textRequest.label}</span>}
+            <input
+              type="password"
+              className="input"
+              placeholder={textRequest.placeholder}
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+            />
+          </label>
+        )}
         {options?.map((option, index) => <label key={option.label} className="confirm-dialog-option">
           <input type="checkbox" checked={ticked[index] ?? option.checked} onChange={(event) => { const checked = event.target.checked; setTicked((now) => now.map((each, at) => (at === index ? checked : each))) }} />{option.label}
         </label>)}

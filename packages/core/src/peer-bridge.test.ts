@@ -543,7 +543,7 @@ describe('PeerBridge link claim (FR-07/FR-10)', () => {
     const local = linkAnswering('paired', sent)
     // system.hello (the claim) answers only when the test releases it: the window where the link is
     // open but not yet claimed is exactly the one the fix closes.
-    let releaseClaim: (() => void) | null = null
+    let releaseClaim: (() => void) | undefined
     const claimReleased = new Promise<void>((resolve) => { releaseClaim = resolve })
     const bridge = new PeerBridge({
       stdin, stdout, protocolVersion: 20,

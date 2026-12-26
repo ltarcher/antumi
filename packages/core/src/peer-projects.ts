@@ -10,8 +10,11 @@ const Saved = z.object({
   // paired node are derived, and an optional Git URL allowlist on top of it. Empty allowlist means
   // any validated URL may be cloned under the root.
   workRoot: Path.nullable().catch(null),
-  allowedRepoUrls: z.array(Path).catch([])
-}).catch({ paths: [], repos: [], workRoot: null, allowedRepoUrls: [] })
+  allowedRepoUrls: z.array(Path).catch([]),
+  // Whether recently used projects ride along with the declared ones across the channel. Off by
+  // default (FR-07 review, problem 5): an unrequested path never crosses the peer channel.
+  shareRecent: z.boolean().catch(false)
+}).catch({ paths: [], repos: [], workRoot: null, allowedRepoUrls: [], shareRecent: false })
 const MAX_DECLARED = 50
 
 export type DeclaredRepo = { repoUrl: string; path: string }
@@ -69,6 +72,7 @@ export class PeerProjectStore {
   private repos: DeclaredRepo[] = []
   private root: string | null = null
   private allowed: string[] = []
+  private shareRecent = false
 
   constructor(private readonly file: string) {}
 
@@ -77,6 +81,7 @@ export class PeerProjectStore {
     this.root = saved.workRoot
     this.allowed = dedupeUrls(saved.allowedRepoUrls)
     this.repos = dedupeRepos(saved.repos)
+    this.shareRecent = saved.shareRecent
     this.paths = dedupe(saved.paths.filter((item) => !this.repos.some((repo) => samePeerProjectPath(repo.path, item))))
       .slice(0, MAX_DECLARED - this.repos.length)
   }
@@ -87,6 +92,15 @@ export class PeerProjectStore {
 
   declared(recent: readonly string[]): string[] {
     return dedupe([...recent, ...this.explicitPaths()]).slice(0, MAX_DECLARED)
+  }
+
+  // Whether recently used projects ride along across the channel (FR-07 review, problem 5).
+  shareRecentProjects(): boolean { return this.shareRecent }
+
+  async setShareRecentProjects(share: boolean): Promise<boolean> {
+    this.shareRecent = share
+    await this.save()
+    return this.shareRecent
   }
 
   declaredRepos(): DeclaredRepo[] {
@@ -137,6 +151,6 @@ export class PeerProjectStore {
     const paths = dedupe(this.paths.filter((item) => !overlapping(item))).slice(0, MAX_DECLARED - repos.length)
     this.repos = repos
     this.paths = paths
-    await writePrivateJson(this.file, { paths, repos, workRoot: this.root, allowedRepoUrls: this.allowed })
+    await writePrivateJson(this.file, { paths, repos, workRoot: this.root, allowedRepoUrls: this.allowed, shareRecent: this.shareRecent })
   }
 }

@@ -155,6 +155,24 @@ function installScript(keyLine: string): string {
 // reads them the same way. Every write failure is reported — a swallowed one would print OK while
 // sshd goes on reading a file without the key. Exported for the test that runs it under a real
 // PowerShell with redirected paths.
+// The Windows administrator test, shared by the install and the remove scripts: the group's member
+// list is read, not the session token, because an ssh session token can carry the group as
+// deny-only, where IsInRole answers false while sshd's own Match Group administrators still routes
+// the login to the admin file.
+const windowsAdminCheck = [
+  "$me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value",
+  '$adm = $null',
+  'try {',
+  "  $g = Get-LocalGroupMember -SID ([Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')) -ErrorAction Stop",
+  "  $adm = [bool]($g | Where-Object { $_.SID.Value -eq $me -or $_.Name -eq (\"$env:COMPUTERNAME\\$env:USERNAME\") })",
+  '} catch {',
+  '  $adm = $null',
+  '}',
+  'if ($null -eq $adm) {',
+  '  $adm = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent().IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)',
+  '}'
+].join('\r\n')
+
 export function windowsInstallScript(keyLine: string): string {
   return [
     `$ErrorActionPreference = 'Stop'`,
@@ -164,17 +182,7 @@ export function windowsInstallScript(keyLine: string): string {
     '$ak = Join-Path $ssh "authorized_keys"',
     'if (-not (Test-Path $ak)) { New-Item -ItemType File -Force -Path $ak | Out-Null }',
     'if (-not (Select-String -Path $ak -SimpleMatch -Quiet -Pattern $k)) { Add-Content -Path $ak -Value $k }',
-    "$me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value",
-    '$adm = $null',
-    'try {',
-    "  $g = Get-LocalGroupMember -SID ([Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')) -ErrorAction Stop",
-    "  $adm = [bool]($g | Where-Object { $_.SID.Value -eq $me -or $_.Name -eq (\"$env:COMPUTERNAME\\$env:USERNAME\") })",
-    '} catch {',
-    '  $adm = $null',
-    '}',
-    'if ($null -eq $adm) {',
-    '  $adm = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent().IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)',
-    '}',
+    windowsAdminCheck,
     'if ($adm) {',
     "  $admfile = 'C:\\ProgramData\\ssh\\administrators_authorized_keys'",
     '  if (-not (Test-Path $admfile)) { New-Item -ItemType File -Force -Path $admfile | Out-Null }',
@@ -185,72 +193,161 @@ export function windowsInstallScript(keyLine: string): string {
   ].join('\r\n')
 }
 
+// The passworded ssh runs of the trust bootstrap: one askpass helper serves every run of one call
+// (install may run twice — the POSIX script, then the Windows one), and the caller removes it once
+// the last run ends. `accept-new` confirms a first-contact host key by itself; BatchMode stays off
+// because a run here is exactly the run that may ask for a password — through the askpass helper
+// only. The password lives only in the helper: on POSIX a 0700 temp script, on Windows an env var
+// of those same short-lived processes (cmd's echo re-parses its input, so the password cannot sit
+// in the script).
+function passwordedRun(host: PeerKeyHost, destination: string, password: string): {
+  run: (command: string) => Promise<{ code: number | null; stdout: string; stderr: string }>
+  done: () => void
+} {
+  const windows = host.platform === 'win32'
+  const ssh = sshFileOf(host, 'ssh.exe')
+  const askpass = `${host.tmpdir()}/antumi-askpass-${Math.random().toString(36).slice(2)}${windows ? '.cmd' : '.sh'}`
+  if (windows) host.writeFile(askpass, '@echo off\r\npowershell -NoProfile -Command "[Console]::Out.Write($env:ANTUMI_ASKPASS_SECRET)"\r\n')
+  else host.writeFile(askpass, `#!/bin/sh\nprintf '%s\\n' ${shellQuote(password)}\n`, 0o700)
+  return {
+    run: (command: string) => collect(host.spawn(ssh, [
+      '-o', 'StrictHostKeyChecking=accept-new',
+      '-o', 'ConnectTimeout=15',
+      '-o', 'PubkeyAuthentication=no',
+      '-o', 'NumberOfPasswordPrompts=1',
+      '-o', 'PreferredAuthentications=password,keyboard-interactive',
+      '--', destination, command
+    ], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+      env: {
+        ...host.env,
+        SSH_ASKPASS: askpass,
+        SSH_ASKPASS_REQUIRE: 'force',
+        DISPLAY: host.env.DISPLAY ?? ':0',
+        ...(windows ? { ANTUMI_ASKPASS_SECRET: password } : {})
+      }
+    }), 30_000),
+    done: () => { host.removeFile(askpass) }
+  }
+}
+
+// A decisive failure — a rejected password, an unreachable node, an unconfirmed host key — is the
+// same whatever the far platform; nothing a Windows script would change. Null otherwise.
+function decisiveFailure(stderr: string): Rejection | null {
+  const said = stderr.toLowerCase()
+  if (said.includes('permission denied') || said.includes('no supported authentication methods')) {
+    return new Rejection('ssh-password-wrong', '密码被对方拒绝，请确认对方 SSH 账号的密码后重试')
+  }
+  return sshFailureFrom(stderr)
+}
+
+// The far node's answer for a failed run, to ride in the message: the toast shows the message only,
+// so what the far node or ssh said has to be in it for a failure to be diagnosable without the
+// logs. A "not recognized" from the POSIX run only says the far shell is a Windows one, so a
+// Windows answer that says something else is the one to show; a Windows answer that itself was
+// not understood leaves the first one.
+function farAnswer(first: { stderr: string; stdout: string }, second: { stderr: string; stdout: string }): string {
+  const firstWhy = first.stderr.trim().slice(0, 200)
+  const secondWhy = (second.stderr.trim() || second.stdout.trim()).slice(0, 200)
+  const nonPosix = nonPosixAnswer(first.stderr)
+  if (nonPosix && !nonPosixAnswer(second.stderr) && secondWhy.length > 0) return secondWhy
+  return firstWhy.length > 0 ? firstWhy : secondWhy
+}
+
 // Installs this machine's public key on the far node with the password given, and answers with the
-// key that was installed. The password lives only in the askpass helper of these ssh runs: on POSIX
-// a 0700 temp script removed the moment the last run ends, on Windows an env var of those same
-// short-lived processes (cmd's echo re-parses its input, so the password cannot sit in the script).
-// A POSIX answer is tried first; one whose shell knew none of its words gets the Windows script.
+// key that was installed. A POSIX answer is tried first; one whose shell knew none of its words
+// gets the Windows script.
 export async function installPeerKey(destination: string, password: string, host: PeerKeyHost): Promise<{ publicKeyFile: string; publicKey: string }> {
   if (!validSshDestination(destination)) throw new Rejection('ssh-bad-destination', 'SSH 目标地址无效')
   if (password.length === 0) throw new Rejection('ssh-bad-password', '请填写对方 SSH 账号的密码')
   const key = await peerIdentityKey(host)
-  const windows = host.platform === 'win32'
   const ssh = sshFileOf(host, 'ssh.exe')
   if (!host.isFile(ssh)) throw new Rejection('ssh-not-found', '本机找不到 ssh，无法安装公钥')
-  const askpass = `${host.tmpdir()}/antumi-askpass-${Math.random().toString(36).slice(2)}${windows ? '.cmd' : '.sh'}`
-  if (windows) host.writeFile(askpass, '@echo off\r\npowershell -NoProfile -Command "[Console]::Out.Write($env:ANTUMI_ASKPASS_SECRET)"\r\n')
-  else host.writeFile(askpass, `#!/bin/sh\nprintf '%s\\n' ${shellQuote(password)}\n`, 0o700)
+  const { run: runOnce, done } = passwordedRun(host, destination, password)
   try {
-    const runOnce = (command: string) => {
-      // `accept-new` confirms a first-contact host key by itself; BatchMode stays off because this
-      // one run is exactly the run that may ask for a password — through the askpass helper only.
-      return collect(host.spawn(ssh, [
-        '-o', 'StrictHostKeyChecking=accept-new',
-        '-o', 'ConnectTimeout=15',
-        '-o', 'PubkeyAuthentication=no',
-        '-o', 'NumberOfPasswordPrompts=1',
-        '-o', 'PreferredAuthentications=password,keyboard-interactive',
-        '--', destination, command
-      ], {
-        stdio: ['ignore', 'pipe', 'pipe'],
-        windowsHide: true,
-        env: {
-          ...host.env,
-          SSH_ASKPASS: askpass,
-          SSH_ASKPASS_REQUIRE: 'force',
-          DISPLAY: host.env.DISPLAY ?? ':0',
-          ...(windows ? { ANTUMI_ASKPASS_SECRET: password } : {})
-        }
-      }), 30_000)
-    }
     const installed = () => ({ publicKeyFile: key.file, publicKey: key.line })
     const first = await runOnce(remoteCommand(['sh', '-c', installScript(key.line)]))
     if (first.code === 0) return installed()
-    // A decisive answer — a rejected password, an unreachable node, an unconfirmed host key — is
-    // the same whatever the far platform; nothing a Windows script would change.
-    const said = first.stderr.toLowerCase()
-    if (said.includes('permission denied') || said.includes('no supported authentication methods')) {
-      throw new Rejection('ssh-password-wrong', '密码被对方拒绝，请确认对方 SSH 账号的密码后重试')
-    }
-    const mapped = sshFailureFrom(first.stderr)
-    if (mapped) throw mapped
+    const decisive = decisiveFailure(first.stderr)
+    if (decisive) throw decisive
     // The far shell never ran the POSIX script: it is probably cmd or PowerShell. Ask PowerShell,
     // whose answer lands the key where Windows OpenSSH reads it.
     const second = await runOnce(windowsPowerShellCommand(windowsInstallScript(key.line)))
     if (second.code === 0 && second.stdout.includes('ANTUMI_KEY_OK')) return installed()
-    // The real reason rides in the message: the toast shows the message only, so what the far node
-    // or ssh said has to be in it for a failed install to be diagnosable without the logs. A
-    // "not recognized" from the first run only says the far shell is a Windows one, so a Windows
-    // answer that says something else is the one to show; a Windows answer that itself was not
-    // understood leaves the first one.
-    const firstWhy = first.stderr.trim().slice(0, 200)
-    const secondWhy = (second.stderr.trim() || second.stdout.trim()).slice(0, 200)
-    const why = nonPosixAnswer(first.stderr) && !nonPosixAnswer(second.stderr) && secondWhy.length > 0
-      ? secondWhy
-      : firstWhy.length > 0 ? firstWhy : secondWhy
-    throw new Rejection('peer-key-install', `公钥安装失败：${why || '对方没有回传原因'}`)
+    throw new Rejection('peer-key-install', `公钥安装失败：${farAnswer(first, second) || '对方没有回传原因'}`)
   } finally {
-    host.removeFile(askpass)
+    done()
+  }
+}
+
+// The POSIX remote script of a removal: drop the key's lines from authorized_keys, keep every
+// other line and its order, and report whether anything matched. A file that is not there (or has
+// no such line) is a no-op, not a failure — nothing of this machine's key is left to remove. The
+// match is decided on the original file before the rewrite, since the rewrite itself drops the
+// line.
+function removeScript(keyLine: string): string {
+  const key = shellQuote(keyLine)
+  return 'if [ -f ~/.ssh/authorized_keys ]; then' +
+    ` if grep -qxF ${key} ~/.ssh/authorized_keys; then` +
+    `   grep -vxF ${key} ~/.ssh/authorized_keys > ~/.ssh/authorized_keys.antumi-tmp && mv ~/.ssh/authorized_keys.antumi-tmp ~/.ssh/authorized_keys && echo ANTUMI_KEY_REMOVED;` +
+    ' else echo ANTUMI_KEY_ABSENT; fi;' +
+    ' else echo ANTUMI_KEY_ABSENT; fi'
+}
+
+// The Windows remote script of a removal: the key comes out of the user's own authorized_keys and,
+// when the far user is one, of administrators_authorized_keys too — the file install put it into.
+// The admin test is the install script's; the ACL grant is full control as install's, so a retry
+// can still write. Exported for the test that runs it under a real PowerShell with redirected paths.
+export function windowsRemoveScript(keyLine: string): string {
+  return [
+    `$ErrorActionPreference = 'Stop'`,
+    `$k = '${keyLine}'`,
+    "$ssh = Join-Path $env:USERPROFILE '.ssh'",
+    '$ak = Join-Path $ssh "authorized_keys"',
+    '$found = $false',
+    'if (Test-Path $ak) {',
+    "  $lines = @(Get-Content $ak | Where-Object { $_.Trim() -ne '' })",
+    "  $kept = @($lines | Where-Object { $_ -ne $k })",
+    '  if ($kept.Count -ne $lines.Count) { Set-Content -Path $ak -Value $kept; $found = $true }',
+    '}',
+    windowsAdminCheck,
+    'if ($adm) {',
+    "  $admfile = 'C:\\ProgramData\\ssh\\administrators_authorized_keys'",
+    '  if (Test-Path $admfile) {',
+    "    $lines = @(Get-Content $admfile | Where-Object { $_.Trim() -ne '' })",
+    "    $kept = @($lines | Where-Object { $_ -ne $k })",
+    '    if ($kept.Count -ne $lines.Count) { Set-Content -Path $admfile -Value $kept; $found = $true }',
+    '    icacls $admfile /inheritance:r /grant \'*S-1-5-18:F\' \'*S-1-5-32-544:F\' | Out-Null',
+    '  }',
+    '}',
+    "if ($found) { Write-Output 'ANTUMI_KEY_REMOVED' } else { Write-Output 'ANTUMI_KEY_ABSENT' }"
+  ].join('\r\n')
+}
+
+// Revokes this machine's public key on the far node: the pairing was broken, so the key that let
+// the far node in must not stay in its authorized_keys (FR-07 review, problem 5). The password
+// comes from the operator, exactly as at install — the key never leaves its own machine. A far
+// node that holds no such line answers as a success: the removal is a no-op, not a failure.
+export async function removePeerKey(destination: string, password: string, host: PeerKeyHost): Promise<void> {
+  if (!validSshDestination(destination)) throw new Rejection('ssh-bad-destination', 'SSH 目标地址无效')
+  if (password.length === 0) throw new Rejection('ssh-bad-password', '请填写对方 SSH 账号的密码')
+  const key = await peerIdentityKey(host)
+  const ssh = sshFileOf(host, 'ssh.exe')
+  if (!host.isFile(ssh)) throw new Rejection('ssh-not-found', '本机找不到 ssh，无法移除公钥')
+  const { run: runOnce, done } = passwordedRun(host, destination, password)
+  try {
+    const first = await runOnce(remoteCommand(['sh', '-c', removeScript(key.line)]))
+    if (first.code === 0) return
+    const decisive = decisiveFailure(first.stderr)
+    if (decisive) throw decisive
+    // The far shell never ran the POSIX script: it is probably cmd or PowerShell. Ask PowerShell,
+    // which removes the key from both files Windows OpenSSH reads for an administrator.
+    const second = await runOnce(windowsPowerShellCommand(windowsRemoveScript(key.line)))
+    if (second.code === 0 && (second.stdout.includes('ANTUMI_KEY_REMOVED') || second.stdout.includes('ANTUMI_KEY_ABSENT'))) return
+    throw new Rejection('peer-key-remove', `公钥移除失败：${farAnswer(first, second) || '对方没有回传原因'}`)
+  } finally {
+    done()
   }
 }
 

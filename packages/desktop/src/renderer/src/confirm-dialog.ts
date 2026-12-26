@@ -16,11 +16,13 @@ export type ConfirmRequest = {
   options?: readonly ConfirmOption[]
   // Structured detail under the message, for what plain text cannot lay out (a plugin's access list).
   content?: ReactNode
+  // One line of text the user types in, read back with askConfirmText; empty when left blank.
+  text?: { placeholder?: string; label?: string; initial?: string }
 }
 
 export type ConfirmOption = { label: string; checked: boolean }
 
-type Asking = ConfirmRequest & { answer(confirmed: boolean, ticked?: readonly boolean[]): void }
+type Asking = ConfirmRequest & { answer(confirmed: boolean, ticked?: readonly boolean[], text?: string): void }
 
 export const useConfirmDialog = create<{ asking: Asking | null }>()(() => ({ asking: null }))
 
@@ -28,6 +30,12 @@ export const useConfirmDialog = create<{ asking: Asking | null }>()(() => ({ ask
 // one is open declines the first.
 export function askConfirm(request: ConfirmRequest): Promise<boolean> {
   return ask(request).then(({ confirmed }) => confirmed)
+}
+
+// The same, with one line of text the user types in: the text when confirmed, null when declined.
+export async function askConfirmText(request: ConfirmRequest & { text: NonNullable<ConfirmRequest['text']> }): Promise<string | null> {
+  const result = await ask(request)
+  return result.confirmed ? result.text : null
 }
 
 // The same, with one option: whether it was ticked, or null when the user declined.
@@ -42,15 +50,15 @@ export async function askConfirmWithOptions(request: ConfirmRequest & { options:
   return confirmed ? ticked : null
 }
 
-function ask(request: ConfirmRequest): Promise<{ confirmed: boolean; ticked: boolean[] }> {
+function ask(request: ConfirmRequest): Promise<{ confirmed: boolean; ticked: boolean[]; text: string }> {
   useConfirmDialog.getState().asking?.answer(false)
   return new Promise((resolve) => {
     const asking: Asking = {
       ...request,
       focusConfirm: request.focusConfirm ?? !request.danger,
-      answer: (confirmed, ticked) => {
+      answer: (confirmed, ticked, text) => {
         if (useConfirmDialog.getState().asking === asking) useConfirmDialog.setState({ asking: null })
-        resolve({ confirmed, ticked: (request.options ?? []).map((option, index) => ticked?.[index] ?? option.checked) })
+        resolve({ confirmed, ticked: (request.options ?? []).map((option, index) => ticked?.[index] ?? option.checked), text: text ?? '' })
       }
     }
     useConfirmDialog.setState({ asking })

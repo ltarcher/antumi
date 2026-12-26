@@ -1,7 +1,7 @@
 import { PassThrough } from 'node:stream'
 import { describe, expect, it } from 'vitest'
 import type { ChildProcess, SpawnOptions } from 'node:child_process'
-import { clearPassphraseCacheForTests, installPeerKey, peerIdentityKey, remoteText, type PeerKeyHost } from './peer-key-install'
+import { clearPassphraseCacheForTests, installPeerKey, peerIdentityKey, remoteText, removePeerKey, windowsRemoveScript, type PeerKeyHost } from './peer-key-install'
 import { remoteCommandFor, windowsPowerShellCommand } from './peer-ssh'
 
 // The installer drives two programs over the host: ssh-keygen when this machine holds no key, and
@@ -215,6 +215,90 @@ describe('installPeerKey', () => {
     expect(askpass).toMatch(/\.cmd$/)
     expect(host.written.get(askpass)).toContain('powershell')
     expect(host.removed).toEqual([askpass])
+  })
+})
+
+describe('removePeerKey', () => {
+  it('removes this machine key from the far node with one passworded ssh run', async () => {
+    const host = fakeHost()
+    host.written.set('/home/me/.ssh/antumi_ed25519', '-----BEGIN OPENSSH PRIVATE KEY-----')
+    host.written.set('/home/me/.ssh/antumi_ed25519.pub', 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample me@here\n')
+    await removePeerKey('dev@10.0.0.2', 'secret-pass', host)
+    // One ssh run only: the POSIX script did the removal, so no Windows follow-up.
+    expect(host.spawned.map((run) => run.file)).toEqual(['/usr/bin/ssh'])
+    const ssh = host.spawned[0]
+    if (!ssh) throw new Error('ssh did not run')
+    expect(ssh.args).toContain('dev@10.0.0.2')
+    expect(ssh.args.join(' ')).not.toContain('secret-pass')
+    const script = remoteScriptOf(ssh)
+    expect(script).toContain('grep -vxF')
+    expect(script).toContain('authorized_keys')
+    expect(script).toContain('ANTUMI_KEY_REMOVED')
+    // The password rides only in the askpass script, gone the moment the run ends.
+    const askpass = ssh.options.env?.SSH_ASKPASS as string
+    expect(host.written.get(askpass)).toContain('secret-pass')
+    expect(host.removed).toEqual([askpass])
+  })
+
+  it('answers a rejected password with the same clear reason as install', async () => {
+    const host = fakeHost({ spawnStderr: 'dev@10.0.0.2: Permission denied (publickey,password).' })
+    host.written.set('/home/me/.ssh/antumi_ed25519', '-----BEGIN OPENSSH PRIVATE KEY-----')
+    host.written.set('/home/me/.ssh/antumi_ed25519.pub', 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample me@here\n')
+    await expect(removePeerKey('dev@10.0.0.2', 'wrong', host)).rejects.toMatchObject({ reason: 'ssh-password-wrong' })
+  })
+
+  it('falls back to the Windows script when the far shell did not know the POSIX one', async () => {
+    // A Windows far node: its shell answers the POSIX script with "not recognized" and runs the
+    // PowerShell script that follows, answering with the marker the remover waits for.
+    const host = windowsRemoteHost('ANTUMI_KEY_REMOVED')
+    await removePeerKey('bs0@10.0.0.2', 'secret-pass', host)
+    const sshRuns = host.spawned.filter((run) => run.file === '/usr/bin/ssh')
+    expect(sshRuns.map((run) => run.args.at(-1))).toHaveLength(2)
+    const [, second] = sshRuns
+    if (!second) throw new Error('both runs must have happened')
+    expect(second.args.at(-1)).toContain('EncodedCommand')
+    const encoded = /EncodedCommand ([A-Za-z0-9+/=]+)/.exec(second.args.at(-1) ?? '')?.[1] ?? ''
+    const script = Buffer.from(encoded, 'base64').toString('utf16le')
+    expect(script).toContain('ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample')
+    expect(script).toContain('administrators_authorized_keys')
+    expect(script).toContain('ANTUMI_KEY_REMOVED')
+    expect(script).not.toContain('secret-pass')
+    expect(second.args.join(' ')).not.toContain('secret-pass')
+  })
+
+  it('refuses an invalid destination before anything is spawned', async () => {
+    const host = fakeHost()
+    host.written.set('/home/me/.ssh/antumi_ed25519', '-----BEGIN OPENSSH PRIVATE KEY-----')
+    host.written.set('/home/me/.ssh/antumi_ed25519.pub', 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample me@here\n')
+    await expect(removePeerKey('-oProxyCommand=evil', 'pw', host)).rejects.toMatchObject({ reason: 'ssh-bad-destination' })
+    expect(host.spawned).toEqual([])
+    expect(host.removed).toEqual([])
+  })
+
+  it('reports what the far node answered when the removal failed on its side', async () => {
+    const host = fakeHost({ spawnStderr: 'sed: cannot read ~/.ssh/authorized_keys: Read-only file system' })
+    host.written.set('/home/me/.ssh/antumi_ed25519', '-----BEGIN OPENSSH PRIVATE KEY-----')
+    host.written.set('/home/me/.ssh/antumi_ed25519.pub', 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample me@here\n')
+    await expect(removePeerKey('bs0@10.0.0.2', 'pw', host)).rejects.toMatchObject({
+      reason: 'peer-key-remove',
+      message: expect.stringContaining('Read-only file system')
+    })
+  })
+})
+
+describe('windowsRemoveScript', () => {
+  it('keeps every other line and removes the key from both files Windows OpenSSH reads', () => {
+    const script = windowsRemoveScript('ssh-ed25519 AAAAOther me@there')
+    // The key is matched exactly, other lines kept, and the admin file is cleaned too when the
+    // far user is an administrator.
+    expect(script).toContain('$kept = @($lines | Where-Object { $_ -ne $k })')
+    expect(script).toContain('administrators_authorized_keys')
+    expect(script).toContain('ANTUMI_KEY_REMOVED')
+    expect(script).toContain('ANTUMI_KEY_ABSENT')
+    // The admin test is the install script's; the ACL grant stays full control so a retry can write.
+    expect(script).toContain('Get-LocalGroupMember -SID')
+    expect(script).toContain("*S-1-5-32-544:F'")
+    expect(script).not.toContain('*S-1-5-32-544:R')
   })
 })
 

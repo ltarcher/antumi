@@ -176,7 +176,7 @@ export function checkRemoteLeader(squad: { leaderId: string; members: readonly {
 // work's text, never a credential. The kinds live in the protocol so the desktop's node-activity
 // page and core's store agree on one vocabulary.
 export const PEER_AUDIT_KINDS = [
-  'peer_pair_created', 'peer_pair_removed', 'peer_pair_refused',
+  'peer_pair_created', 'peer_pair_removed', 'peer_pair_refused', 'peer_key_cleanup',
   'remote_work_dispatched', 'remote_work_accepted', 'remote_work_refused', 'remote_work_failed',
   'remote_config_edit', 'remote_config_synced', 'synced_team_removed', 'config_conflict', 'permission_widened',
   'question_forwarded', 'question_answered', 'approval_handled', 'auto_confirmed',

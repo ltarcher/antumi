@@ -86,6 +86,7 @@ function declaredReposConnection(repos: Array<{ repoUrl: string; path: string; r
     if (request.method === 'peers.declaredRepos') client.receive(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: repos }))
     else if (request.method === 'peers.declaredProjects') client.receive(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: repos.map((repo) => repo.path) }))
     else if (request.method === 'peers.workRoot') client.receive(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: root }))
+    else if (request.method === 'peers.shareRecentProjects') client.receive(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: false }))
     else if (request.method === 'peers.list') client.receive(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: [] }))
     else client.receive(JSON.stringify({ jsonrpc: '2.0', id: request.id, error: { code: -32601, message: `unknown method ${request.method}` } }))
   })

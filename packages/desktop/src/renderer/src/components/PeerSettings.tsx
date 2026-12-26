@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { PeerTarget, type Peer } from '@antumi/protocol'
-import { askConfirm } from '../confirm-dialog'
+import { askConfirm, askConfirmText } from '../confirm-dialog'
 import { canPickFolder, pickFolder } from '../desktop-bridge'
 import { coreOf } from '../hosts'
 import { useHostKey } from '../host-scope'
@@ -83,8 +83,17 @@ export function PeerSettings() {
   }
 
   const revoke = async (peer: Peer) => {
-    const confirmed = await askConfirm({ message: t('PeerSettings.revokeConfirm', { name: peer.name }), confirm: t('PeerSettings.revoke'), danger: true })
-    if (confirmed) await perform((rpc) => rpc.call('peers.remove', { id: peer.id }))
+    // Revoking breaks the pairing; with the far node's password the revoke also removes this
+    // machine's public key from its authorized_keys (FR-07 review, problem 5), so a revoked
+    // pairing leaves no key standing in. Without one the key stays and must be removed by hand.
+    const password = await askConfirmText({
+      message: t('PeerSettings.revokeConfirm', { name: peer.name }),
+      confirm: t('PeerSettings.revoke'),
+      danger: true,
+      text: { label: t('PeerSettings.revokePasswordLabel'), placeholder: t('PeerSettings.revokePasswordPlaceholder') }
+    })
+    if (password === null) return
+    await perform((rpc) => rpc.call('peers.remove', { id: peer.id, ...(password ? { password } : {}) }))
   }
 
   // A request the far node never answered can be withdrawn: nothing has paired, so removing the
@@ -221,6 +230,7 @@ function DeclaredProjects() {
   const [paths, setPaths] = useState<string[]>([])
   const [repos, setRepos] = useState<DeclaredRepoRow[]>([])
   const [root, setRoot] = useState<WorkRootState>({ workRoot: null, allowedRepoUrls: [] })
+  const [shareRecent, setShareRecent] = useState(false)
   const [supported, setSupported] = useState(false)
   const [editingRoot, setEditingRoot] = useState(false)
   const [rootInput, setRootInput] = useState('')
@@ -232,9 +242,10 @@ function DeclaredProjects() {
     const result = await perform(async (rpc) => ({
       paths: await rpc.call('peers.declaredProjects', {}),
       repos: await rpc.call('peers.declaredRepos', {}),
-      root: await rpc.call('peers.workRoot', {})
+      root: await rpc.call('peers.workRoot', {}),
+      shareRecent: await rpc.call('peers.shareRecentProjects', {})
     }), () => {})
-    if (result) { setPaths(result.paths); setRepos(result.repos); setRoot(result.root); setSupported(true) }
+    if (result) { setPaths(result.paths); setRepos(result.repos); setRoot(result.root); setShareRecent(result.shareRecent); setSupported(true) }
   }
   useEffect(() => { void reload() }, [rpc])
   if (!supported) return null
@@ -287,6 +298,12 @@ function DeclaredProjects() {
   const removeRepo = async (path: string) => {
     await perform((rpc) => rpc.call('peers.removeDeclaredRepo', { path }))
     void reload()
+  }
+  // Whether recently used projects ride along across the channel (FR-07 review, problem 5): off
+  // by default, so an unrequested path never crosses the peer channel.
+  const toggleShareRecent = async () => {
+    const next = await perform<boolean>((rpc) => rpc.call('peers.setShareRecentProjects', { share: !shareRecent }))
+    if (next !== null) setShareRecent(next)
   }
 
   return (
@@ -371,6 +388,15 @@ function DeclaredProjects() {
         control={() => (
           <button type="button" className="button" disabled={!canPickFolder()} onClick={() => void add()}>
             {t('PeerSettings.declaredProjectsAdd')}
+          </button>
+        )}
+      />
+      <SettingsRow
+        label={t('PeerSettings.shareRecentLabel')}
+        description={t('PeerSettings.shareRecentDescription')}
+        control={() => (
+          <button type="button" className="button" onClick={() => void toggleShareRecent()}>
+            {shareRecent ? t('PeerSettings.shareRecentOn') : t('PeerSettings.shareRecentOff')}
           </button>
         )}
       />

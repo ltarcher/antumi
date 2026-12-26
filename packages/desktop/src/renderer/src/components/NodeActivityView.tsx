@@ -21,6 +21,7 @@ const REMOTE_STATE: Record<RemoteWork['state'], string> = localized(() => ({
 }))
 const AUDIT_KIND: Record<PeerAuditKind, string> = localized(() => ({
   peer_pair_created: t('NodeActivity.kindPairCreated'), peer_pair_removed: t('NodeActivity.kindPairRemoved'), peer_pair_refused: t('NodeActivity.kindPairRefused'),
+  peer_key_cleanup: t('NodeActivity.kindKeyCleanup'),
   remote_work_dispatched: t('NodeActivity.kindDispatched'), remote_work_accepted: t('NodeActivity.kindAccepted'), remote_work_refused: t('NodeActivity.kindRefused'),
   remote_work_failed: t('NodeActivity.kindFailed'), remote_config_edit: t('NodeActivity.kindConfigEdit'), remote_config_synced: t('NodeActivity.kindConfigSynced'), synced_team_removed: t('NodeActivity.kindSyncedTeamRemoved'),
   config_conflict: t('NodeActivity.kindConfigConflict'), permission_widened: t('NodeActivity.kindPermissionWidened'),

@@ -9,6 +9,7 @@ import { ConversationStore } from './conversation-store'
 import { fakeChatDaemon, forgetTestChats } from './fake-chat-agent'
 import { PeerAuditStore } from './peer-audit-store'
 import { PeerConnectionGuard } from './peer-connection-guard'
+import { PeerProjectStore } from './peer-projects'
 import { PeerService } from './peer-service'
 import { PeerStore } from './peer-store'
 import { ProjectRegistry } from './project-registry'
@@ -51,6 +52,7 @@ describe('cross-host calls through PeerConnectionGuard', () => {
   let attachments: AttachmentStore
   let squads: SquadService
   let peerId: string
+  let projectStore: PeerProjectStore
   const daemon = fakeChatDaemon()
 
   beforeEach(async () => {
@@ -87,11 +89,16 @@ describe('cross-host calls through PeerConnectionGuard', () => {
     chats.setSquadLeader((conversation) => squads.leads(conversation))
     chats.setCapacity({ maxConcurrentAgents: 20, agentConcurrency: { claude: 6 } }, () => squads.tick())
     // The declared project a dispatch may take (HC-02): a git checkout this node has offered via
-    // projects.list, so the executor infers it when the dispatch names no repository.
+    // projects.list, so the executor infers it when the dispatch names no repository. Recent
+    // projects only ride along when the operator opted in (FR-07 review, problem 5), so the store
+    // declares the checkout explicitly instead.
     const repo = path.join(root, 'declared')
     mkdirSync(repo, { recursive: true })
     await new Promise<void>((done, fail) => execFile('git', ['init', '-q', repo], (error) => error ? fail(error) : done()))
     projects.remember([repo])
+    projectStore = new PeerProjectStore(path.join(root, 'peer-projects.json'))
+    await projectStore.load()
+    await projectStore.set([repo])
 
     // One paired peer to call from.
     const peer = peers.add({ name: 'Studio', target: 'dev@my-box', autoAccept: false })
@@ -129,8 +136,14 @@ describe('cross-host calls through PeerConnectionGuard', () => {
     undefined, undefined, undefined, undefined, undefined,
     // 59–64: peers, remoteWorks, teamSync, pluginParts, webhooks, forward
     peers, remoteWorks, undefined, undefined, undefined, undefined,
-    // 65: peerGuard — the failing part: the parameter does not exist yet
-    withGuard ? guard : undefined
+    // 65: peerGuard
+    withGuard ? guard : undefined,
+    // 66–80: remoteExecutor, sendBackPusher, pairPusher, refuseRemoteWork, onRemoteResult,
+    // cancelPusher, waitHooks, onPeerRemoved, onOwnerProfileSaved, onOwnerRoleSync, peerProjects,
+    // peerEnvironment, onRemoteEditChanged, peerConnect, web — 15 params, all unwired here
+    undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+    // 81: peerProjectStore — the declared projects the dispatch may take (HC-02)
+    projectStore
   )
 
   // A connection claimed as the paired peer's (system.hello ran claim already): the guard reads

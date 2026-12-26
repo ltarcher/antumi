@@ -3033,6 +3033,8 @@ export interface MessageValues {
   "PeerSettings.revoke": NoValues
   "PeerSettings.refuseConfirm": { name: unknown }
   "PeerSettings.revokeConfirm": { name: unknown }
+  "PeerSettings.revokePasswordLabel": NoValues
+  "PeerSettings.revokePasswordPlaceholder": NoValues
   "PeerSettings.cancelRequest": NoValues
   "PeerSettings.cancelConfirm": { name: unknown }
   "PeerSettings.statusPaired": NoValues
@@ -3051,6 +3053,10 @@ export interface MessageValues {
   "PeerSettings.declaredProjectsTitle": NoValues
   "PeerSettings.declaredProjectsLabel": NoValues
   "PeerSettings.declaredProjectsDescription": NoValues
+  "PeerSettings.shareRecentLabel": NoValues
+  "PeerSettings.shareRecentDescription": NoValues
+  "PeerSettings.shareRecentOn": NoValues
+  "PeerSettings.shareRecentOff": NoValues
   "PeerSettings.declaredProjectsAdd": NoValues
   "PeerSettings.declaredProjectsPickTitle": NoValues
   "PeerSettings.declaredProjectsRemove": NoValues
@@ -3131,6 +3137,7 @@ export interface MessageValues {
   "NodeActivity.kindPairCreated": NoValues
   "NodeActivity.kindPairRemoved": NoValues
   "NodeActivity.kindPairRefused": NoValues
+  "NodeActivity.kindKeyCleanup": NoValues
   "NodeActivity.kindDispatched": NoValues
   "NodeActivity.kindAccepted": NoValues
   "NodeActivity.kindRefused": NoValues

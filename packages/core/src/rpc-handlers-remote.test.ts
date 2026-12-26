@@ -16,6 +16,11 @@ import { PeerStore } from './peer-store'
 import { ProjectRegistry } from './project-registry'
 import { PeerProjectStore } from './peer-projects'
 import { Rejection } from './rejection'
+import * as peerKeyInstall from './peer-key-install'
+
+// Revoking a pairing removes this machine's key from the far node when the operator gave its
+// password (FR-07 review, problem 5); the real ssh is never run in tests.
+const removePeerKeyMock = vi.spyOn(peerKeyInstall, 'removePeerKey')
 import type { Connection } from './rpc-server'
 import { RemoteWorkService } from './remote-work-service'
 import { RemoteWorkStore } from './remote-work-store'
@@ -276,24 +281,24 @@ describe('squads.dispatch cross-host reroute', () => {
       attached: new Set(), watching: new Set(), browsing: new Set(), wiring: new Set(),
       usageKinds: new Set(), notify() {}, onClose: () => () => {}
     }
-    const guarded = handlers(true, true)
+    // A declared, clean checkout so the dispatch's repo checks are not what this test is about.
+    // Recent projects only ride along when the operator opted in (FR-07 review, problem 5), so the
+    // store declares the checkout explicitly instead.
+    const store = new PeerProjectStore(path.join(root, 'peer-replay.json'))
+    await store.load()
+    const repo = path.join(root, 'replay-repo')
+    mkdirSync(repo, { recursive: true })
+    execFileSync('git', ['init', '-q'], { cwd: repo })
+    await store.set([repo])
+    const guarded = handlers(true, true, undefined, undefined, undefined, undefined, undefined, undefined, store)
     const fields = {
       squadRunId: id(9), memberId: id(2), peerId: peer.id,
       ref: 'guard-r-1', instruction: 'do it', capability: 'develop' as const
     }
-    // A declared, clean checkout so the dispatch's repo checks are not what this test is about.
-    const repo = path.join(root, 'replay-repo')
-    mkdirSync(repo, { recursive: true })
-    execFileSync('git', ['init', '-q'], { cwd: repo })
-    const recent = vi.spyOn(projects, 'recent').mockReturnValue([repo])
-    try {
-      await expect(guarded['remoteWorks.dispatch'](fields, connection as never)).resolves.toMatchObject({ ref: 'guard-r-1' })
-      // The same ref again is refused by the guard reading the real work store — not dead code.
-      await expect(guarded['remoteWorks.dispatch'](fields, connection as never)).rejects.toMatchObject({ reason: 'replay-refused' })
-      expect(auditStore.list({ kind: 'replay_refused', peerId: peer.id })).toHaveLength(1)
-    } finally {
-      recent.mockRestore()
-    }
+    await expect(guarded['remoteWorks.dispatch'](fields, connection as never)).resolves.toMatchObject({ ref: 'guard-r-1' })
+    // The same ref again is refused by the guard reading the real work store — not dead code.
+    await expect(guarded['remoteWorks.dispatch'](fields, connection as never)).rejects.toMatchObject({ reason: 'replay-refused' })
+    expect(auditStore.list({ kind: 'replay_refused', peerId: peer.id })).toHaveLength(1)
   })
 
   it('keeps a local member on the local path, forwarder never called', async () => {
@@ -508,6 +513,46 @@ describe('squads.dispatch cross-host reroute', () => {
     expect(onPeerRemoved).toHaveBeenCalledTimes(1)
   })
 
+  it('removes this machine key from the far node when a pairing is revoked with a password (FR-07 review, problem 5)', async () => {
+    const peer = peerService.list()[0]!
+    removePeerKeyMock.mockResolvedValueOnce(undefined)
+    const h = handlers(true)
+    const local = { attached: new Set(), watching: new Set(), browsing: new Set(), wiring: new Set(), usageKinds: new Set(), notify() {}, onClose: () => () => {} } as unknown as Connection
+    await h['peers.remove']({ id: peer.id, password: 'far-pass' }, local)
+    expect(removePeerKeyMock).toHaveBeenCalledTimes(1)
+    expect(removePeerKeyMock.mock.calls[0]?.[0]).toBe(peer.target)
+    expect(removePeerKeyMock.mock.calls[0]?.[1]).toBe('far-pass')
+    expect(peerStore.get(peer.id).status).toBe('revoked')
+    // The cleanup outcome rides the audit trail.
+    const cleanup = auditStore.list({ kind: 'peer_key_cleanup', peerId: peer.id })
+    expect(cleanup).toHaveLength(1)
+    expect(cleanup[0]?.data).toMatchObject({ result: 'removed', target: peer.target })
+    removePeerKeyMock.mockClear()
+  })
+
+  it('keeps a failed key cleanup from blocking the revoke and records it (FR-07 review, problem 5)', async () => {
+    const peer = peerService.list()[0]!
+    removePeerKeyMock.mockRejectedValueOnce(new Rejection('ssh-unreachable', '无法连接远端节点，请确认网络与 SSH 配置'))
+    const h = handlers(true)
+    const local = { attached: new Set(), watching: new Set(), browsing: new Set(), wiring: new Set(), usageKinds: new Set(), notify() {}, onClose: () => () => {} } as unknown as Connection
+    await expect(h['peers.remove']({ id: peer.id, password: 'far-pass' }, local)).resolves.toEqual({ ok: true })
+    expect(peerStore.get(peer.id).status).toBe('revoked')
+    const cleanup = auditStore.list({ kind: 'peer_key_cleanup', peerId: peer.id })
+    expect(cleanup).toHaveLength(1)
+    expect(cleanup[0]?.data).toMatchObject({ result: 'failed', reason: 'ssh-unreachable' })
+    removePeerKeyMock.mockClear()
+  })
+
+  it('leaves the far node key untouched when a pairing is revoked without a password', async () => {
+    const peer = peerService.list()[0]!
+    const h = handlers(true)
+    const local = { attached: new Set(), watching: new Set(), browsing: new Set(), wiring: new Set(), usageKinds: new Set(), notify() {}, onClose: () => () => {} } as unknown as Connection
+    await h['peers.remove']({ id: peer.id }, local)
+    expect(removePeerKeyMock).not.toHaveBeenCalled()
+    expect(peerStore.get(peer.id).status).toBe('revoked')
+    expect(auditStore.list({ kind: 'peer_key_cleanup', peerId: peer.id })).toHaveLength(0)
+  })
+
   it('switches a stuck cross-host work model in place without opening a new task', async () => {
     const conversationId = leaderId()
     const workId = id(5)
@@ -639,8 +684,16 @@ describe('squads.dispatch cross-host reroute', () => {
     execFileSync('git', ['init', '-q'], { cwd: repo })
     const recent = vi.spyOn(projects, 'recent').mockReturnValue([empty, repo])
     try {
-      const h = handlers(true)
+      // Recent projects only ride along when the operator opted in (FR-07 review, problem 5): off
+      // by default, none is declared, Git checkout or not.
+      const store = new PeerProjectStore(path.join(root, 'peer-recent.json'))
+      await store.load()
+      const h = handlers(true, false, undefined, undefined, undefined, undefined, undefined, undefined, store)
       const connection = { attached: new Set<string>(), watching: new Set<string>(), browsing: new Set<string>(), wiring: new Set<string>(), usageKinds: new Set<string>(), notify() {}, onClose: () => () => {} }
+      expect(await h['projects.list']({}, connection)).toEqual([])
+      // Opting in declares the Git checkout and skips the plain directory.
+      await h['peers.setShareRecentProjects']({ share: true }, connection)
+      expect(await h['peers.shareRecentProjects']({}, connection)).toBe(true)
       const listed = await h['projects.list']({}, connection)
       expect(listed).toContain(repo)
       expect(listed).not.toContain(empty)
