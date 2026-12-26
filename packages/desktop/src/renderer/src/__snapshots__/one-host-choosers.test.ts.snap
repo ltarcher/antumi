@@ -641,6 +641,8 @@ exports[`a window on one host > draws the settings navigation as before 1`] = `
 <button type="button" class="settings-nav-item">
 <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">Browser</button>
 <button type="button" class="settings-nav-item">
+<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">Cross-host nodes</button>
+<button type="button" class="settings-nav-item">
 <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">Phone</button>
 <button type="button" class="settings-nav-item">
 <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">Web access</button>

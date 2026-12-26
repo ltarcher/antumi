@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { urlPath } from '@antumi/protocol'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HostKey } from '../shared/backend-location'
@@ -39,7 +39,7 @@ afterEach(() => rm(folder, { recursive: true, force: true }))
 async function setup(on: readonly HostKey[] = ['local', 'ssh:a', 'ssh:b', 'wsl:Ubuntu']) {
   const a = server('a')
   const b = server('b')
-  const wsl = session({ where: { kind: 'wsl', distro: 'Ubuntu' }, fromBackendPath: (path) => join(folder, 'share', path) })
+  const wsl = session({ where: { kind: 'wsl', distro: 'Ubuntu' }, fromBackendPath: (path) => join(folder, 'share', relative(folder, path)) })
   const sessions = new BackendSessions({
     local: session(),
     open: async (location) => location.kind === 'wsl' ? wsl : location.kind === 'ssh' && location.host === 'a' ? a.session : b.session,
@@ -68,11 +68,13 @@ it('reads a file from the host its URL names', async () => {
 
 it('reads one path of this machine and of WSL each where it is', async () => {
   const { get } = await setup()
-  await mkdir(join(folder, 'share', folder), { recursive: true })
+  // The local host reads the path as it is; WSL reads it under its share, where this machine's
+  // paths may live. The share copy lives under `share`.
+  await mkdir(join(folder, 'share'), { recursive: true })
   await writeFile(join(folder, 'a.txt'), 'here')
-  await writeFile(join(folder, 'share', folder, 'a.txt'), 'distro')
-  expect(await (await get(`${previewOrigin('local')}${folder}/a.txt`)).text()).toBe('here')
-  expect(await (await get(`${previewOrigin('wsl:Ubuntu')}${folder}/a.txt`)).text()).toBe('distro')
+  await writeFile(join(folder, 'share', 'a.txt'), 'distro')
+  expect(await (await get(`${previewOrigin('local')}${urlPath(join(folder, 'a.txt'))}`)).text()).toBe('here')
+  expect(await (await get(`${previewOrigin('wsl:Ubuntu')}${urlPath(join(folder, 'a.txt'))}`)).text()).toBe('distro')
 })
 
 // Every part of a path, folders and the file alike, as names on a disk may be.
@@ -121,7 +123,7 @@ it('shows nothing of a host the app is not on', async () => {
   const { a, get } = await setup(['ssh:b'])
   await writeFile(join(folder, 'a.txt'), 'here')
   for (const origin of [previewOrigin('local'), 'antumi-preview://file', 'antumi-preview://nowhere', 'antumi-preview://ssh']) {
-    expect((await get(`${origin}${folder}/a.txt`)).status, origin).toBe(404)
+    expect((await get(`${origin}${urlPath(join(folder, 'a.txt'))}`)).status, origin).toBe(404)
   }
   expect((await get(`${previewOrigin('ssh:a')}/repo/page.html`)).status).toBe(404)
   expect(a.read).not.toHaveBeenCalled()

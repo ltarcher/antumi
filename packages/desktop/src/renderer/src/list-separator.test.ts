@@ -19,6 +19,9 @@ describe('list separator follows the interface language', () => {
 })
 
 const SRC = fileURLToPath(new URL('../..', import.meta.url))
+// relative() returns backslash paths on Windows while the sets list forward-slash paths, so a
+// whitelist entry never matches there. Normalize before comparing.
+const rel = (file: string) => relative(SRC, file).split('\\').join('/')
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -39,9 +42,9 @@ const ALLOWED = new Set([
 describe('hard-coded enumeration comma', () => {
   it('is not used to join lists shown in the interface', () => {
     const offenders = sources(SRC)
-      .filter((file) => !ALLOWED.has(relative(SRC, file)))
+      .filter((file) => !ALLOWED.has(rel(file)))
       .filter((file) => /join\(\s*['"`]、['"`]\s*\)|\$\{[^}]*\}、\$\{/.test(readFileSync(file, 'utf8')))
-      .map((file) => relative(SRC, file))
+      .map((file) => rel(file))
     expect(offenders).toEqual([])
   })
 })
@@ -75,11 +78,11 @@ const CHINESE_BY_DESIGN = new Set([
 describe('full-width punctuation in interface text', () => {
   it('is not glued to values or catalog texts', () => {
     const offenders = sources(SRC)
-      .filter((file) => !CHINESE_BY_DESIGN.has(relative(SRC, file)) && !ALLOWED.has(relative(SRC, file)))
+      .filter((file) => !CHINESE_BY_DESIGN.has(rel(file)) && !ALLOWED.has(rel(file)))
       .flatMap((file) =>
         readFileSync(file, 'utf8')
           .split('\n')
-          .flatMap((line, index) => (/^\s*(\/\/|\*|\/\*)/.test(line) || !GLUED.test(line) ? [] : [`${relative(SRC, file)}:${index + 1}`]))
+          .flatMap((line, index) => (/^\s*(\/\/|\*|\/\*)/.test(line) || !GLUED.test(line) ? [] : [`${rel(file)}:${index + 1}`]))
       )
     expect(offenders).toEqual([])
   })

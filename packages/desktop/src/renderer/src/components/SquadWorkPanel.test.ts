@@ -96,7 +96,7 @@ async function renderSettled(runs: readonly SquadRun[] = [run]): Promise<string>
   for (const effect of hooks.pending.splice(0)) effect()
   await new Promise((resolve) => setImmediate(resolve))
   hooks.cursor = 0
-  return renderToStaticMarkup(createElement(SquadWorkPanel, { runs, onConversation: () => {} }))
+  return renderToStaticMarkup(scoped(createElement(SquadWorkPanel, { runs, onConversation: () => {} })))
 }
 
 beforeEach(() => {

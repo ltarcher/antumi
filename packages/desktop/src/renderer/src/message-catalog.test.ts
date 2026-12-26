@@ -17,7 +17,10 @@ const offered = (locale: string) => OFFERED_LANGUAGES.some((each) => each === lo
 
 describe('message catalog', () => {
   it('is generated into message-values.ts from the current English text', () => {
-    expect(readFileSync(new URL('message-values.ts', shared), 'utf8')).toBe(messageValuesSource(read('en.json')))
+    // The generator writes LF; a checkout on Windows may hand back CRLF. Compare the text, not
+    // the line endings a checkout leaves behind.
+    const generated = messageValuesSource(read('en.json'))
+    expect(readFileSync(new URL('message-values.ts', shared), 'utf8').replaceAll('\r\n', '\n')).toBe(generated)
   })
 
   it('has non-empty English source text with no Chinese in it', () => {

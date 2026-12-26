@@ -2,7 +2,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StateCreator } from 'zustand'
-import { createRpcClient, type Peer, type RemoteWork, type RemoteWorkSettings, type RemoteWorkWait, type RpcConnection } from '@antumi/protocol'
+import { createRpcClient, type Peer, type PeerAuditEvent, type RemoteWork, type RemoteWorkSettings, type RemoteWorkWait, type RpcConnection } from '@antumi/protocol'
 import { coreOf, hostKeys, registerHost, removeHost } from '../hosts'
 import { HostScope } from '../host-scope'
 import type { HostKey } from '../../../shared/backend-location'
@@ -65,6 +65,7 @@ const fake = vi.hoisted(() => ({
   squads: [] as Array<{ id: string; name: string }>,
   runs: [] as unknown[],
   works: [] as RemoteWork[],
+  audit: [] as PeerAuditEvent[],
   waits: [] as RemoteWorkWait[],
   settings: { waitMode: 'wait', approvalWaitTimeoutMs: 1_800_000, queueTimeoutMs: 300_000, unreachableToleranceMs: 86_400_000 } as RemoteWorkSettings,
   calls: [] as Array<{ method: string; params: unknown }>
@@ -97,6 +98,7 @@ function connection(): RpcConnection {
     })) }))
     else if (request.method === 'squads.runs') client.receive(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: fake.runs }))
     else if (request.method === 'remoteWorks.list') client.receive(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: fake.works }))
+    else if (request.method === 'peers.audit') client.receive(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: fake.audit }))
     else if (request.method === 'remoteWaits.list') client.receive(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: fake.waits }))
     else if (request.method === 'remoteWaits.seen') client.receive(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: fake.waits[0] ?? null }))
     else if (request.method === 'remoteSettings.get') client.receive(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: fake.settings }))
@@ -167,13 +169,11 @@ beforeEach(() => {
   fake.squads = [{ id: '33333333-3333-4333-8333-333333333333', name: '交付团队' }]
   fake.runs = []
   fake.works = []
+  fake.audit = []
   fake.waits = []
   fake.calls = []
   registerHost(TEST)
   useWindow.setState({ nodeActivityOpen: true })
-afterEach(() => {
-  for (const host of hostKeys()) removeHost(host)
-})
   coreOf(TEST).setState({
     ...coreOf(TEST).getInitialState(),
     connection: 'connected',
@@ -186,6 +186,10 @@ afterEach(() => {
   setLocale('zh-CN')
 })
 
+afterEach(() => {
+  for (const host of hostKeys()) removeHost(host)
+})
+
 describe('the node-activity page', () => {
   it('says there is no cross-host work yet and offers the filters', async () => {
     const html = await renderSettled()
@@ -196,7 +200,7 @@ describe('the node-activity page', () => {
   })
 
   it('lists a running work with the executor\'s refuse and stop buttons', async () => {
-    coreOf(TEST).setState({ nodeActivityWorks: [work()] })
+    fake.works = [work()]
     const html = await renderSettled()
     expect(html).toContain('开发机')
     expect(html).toContain('拒绝本次派活')
@@ -206,12 +210,12 @@ describe('the node-activity page', () => {
   })
 
   it('shows a settled work\'s result card read-only, with the git facts (FR-11)', async () => {
-    coreOf(TEST).setState({ nodeActivityWorks: [work({
+    fake.works = [work({
       state: 'completed',
       result: 'The login flow is fixed.',
       git: { branch: 'antumi/fix-login', head: 'abc123', commits: 2, changes: 0, error: null },
       updatedAt: Date.now()
-    })] })
+    })]
     const html = await renderSettled()
     expect(html).toContain('其他电脑回传的结果')
     expect(html).toContain('已完成')
@@ -241,7 +245,7 @@ describe('the node-activity page', () => {
         ]
       }
     }]
-    coreOf(TEST).setState({ nodeActivityWorks: [work({ squadRunId: historicalRunId, state: 'completed', result: 'Done', updatedAt: Date.now() })] })
+    fake.works = [work({ squadRunId: historicalRunId, state: 'completed', result: 'Done', updatedAt: Date.now() })]
     const html = await renderSettled()
     expect(useWindow.getState().error).toBeNull()
     expect(html).toContain('历史交付团队')
@@ -251,17 +255,17 @@ describe('the node-activity page', () => {
 
   it('hides result cards from a peer whose trust was revoked (FR-11)', async () => {
     fake.peers = [peer({ status: 'revoked', revokedAt: Date.now() })]
-    coreOf(TEST).setState({ nodeActivityWorks: [work({ state: 'completed', result: 'Done', updatedAt: Date.now() })] })
+    fake.works = [work({ state: 'completed', result: 'Done', updatedAt: Date.now() })]
     const html = await renderSettled()
     expect(html).not.toContain('其他电脑回传的结果')
     expect(html).not.toContain('Done')
   })
 
   it('lists the trail with the connection\'s alarms marked (FR-10)', async () => {
-    coreOf(TEST).setState({ nodeActivityAudit: [
+    fake.audit = [
       { id: '55555555-5555-4555-8555-555555555555', at: Date.now(), kind: 'peer_pair_created', peerId: '11111111-1111-4111-8111-111111111111', data: {} },
       { id: '66666666-6666-4666-8666-666666666666', at: Date.now(), kind: 'rate_limited', peerId: '11111111-1111-4111-8111-111111111111', data: {} }
-    ] })
+    ]
     const html = await renderSettled()
     expect(html).toContain('留痕')
     expect(html).toContain('配对创建')
@@ -270,11 +274,9 @@ describe('the node-activity page', () => {
   })
 
   it('narrows the works and the trail by the node filter', async () => {
-    coreOf(TEST).setState({
-      nodeActivityPeerId: '77777777-7777-4777-8777-777777777777',
-      nodeActivityWorks: [work()],
-      nodeActivityAudit: [{ id: '55555555-5555-4555-8555-555555555555', at: Date.now(), kind: 'peer_pair_created', peerId: '11111111-1111-4111-8111-111111111111', data: {} }]
-    })
+    fake.works = [work()]
+    fake.audit = [{ id: '55555555-5555-4555-8555-555555555555', at: Date.now(), kind: 'peer_pair_created', peerId: '11111111-1111-4111-8111-111111111111', data: {} }]
+    coreOf(TEST).setState({ nodeActivityPeerId: '77777777-7777-4777-8777-777777777777' })
     const html = await renderSettled()
     // Neither the work (to another node) nor the trail (to this node) shows. The kind filter's own
     // options still list every kind, so the trail's own entry is checked by its row, not its label.
@@ -283,7 +285,7 @@ describe('the node-activity page', () => {
   })
 
   it('lets the remote owner approve an approval, but never forward it (FR-04)', async () => {
-    coreOf(TEST).setState({ nodeActivityWorks: [work({ state: 'awaiting' })] })
+    fake.works = [work({ state: 'awaiting' })]
     fake.waits = [{
       id: '77777777-7777-4777-8777-777777777777', workId: work().id, kind: 'approval', mode: 'wait',
       state: 'waiting', side: 'executor', startedAt: 0, requestedAt: 0, seenAt: null, endedAt: null, autoConfirmedAt: null,
@@ -300,7 +302,7 @@ describe('the node-activity page', () => {
   })
 
   it('lets the remote owner answer or forward a question (FR-04)', async () => {
-    coreOf(TEST).setState({ nodeActivityWorks: [work({ state: 'awaiting' })] })
+    fake.works = [work({ state: 'awaiting' })]
     fake.waits = [{
       id: '77777777-7777-4777-8777-777777777777', workId: work().id, kind: 'question', mode: 'wait',
       state: 'waiting', side: 'executor', startedAt: 0, requestedAt: 0, seenAt: 1, endedAt: null, autoConfirmedAt: null,
@@ -312,7 +314,7 @@ describe('the node-activity page', () => {
   })
 
   it('shows a question forwarded to the initiator with an answer box and no approval button (FR-04)', async () => {
-    coreOf(TEST).setState({ nodeActivityWorks: [work({ state: 'awaiting' })] })
+    fake.works = [work({ state: 'awaiting' })]
     fake.waits = [{
       id: '77777777-7777-4777-8777-777777777777', workId: work().id, kind: 'question', mode: 'wait',
       state: 'waiting', side: 'initiator', startedAt: 0, requestedAt: 0, seenAt: 1, endedAt: null, autoConfirmedAt: null,
@@ -326,7 +328,7 @@ describe('the node-activity page', () => {
   })
 
   it('offers stop-waiting on an unreachable work and the configurable wait settings (FR-06)', async () => {
-    coreOf(TEST).setState({ nodeActivityWorks: [work({ state: 'unreachable' })] })
+    fake.works = [work({ state: 'unreachable' })]
     const html = await renderSettled()
     expect(html).toContain('停止等待')
     expect(html).not.toContain('拒绝本次派活')

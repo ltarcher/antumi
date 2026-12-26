@@ -11,6 +11,7 @@ import { ConversationStore } from './conversation-store'
 import { fakeChatDaemon, forgetTestChats } from './fake-chat-agent'
 import { PeerAuditStore } from './peer-audit-store'
 import { PeerConnectionGuard } from './peer-connection-guard'
+import { PeerProjectStore } from './peer-projects'
 import { PeerService } from './peer-service'
 import { PeerStore } from './peer-store'
 import { ProjectRegistry } from './project-registry'
@@ -60,6 +61,7 @@ describe('cross-host assembly in createRpcHandlers', () => {
   let attachments: AttachmentStore
   let squads: SquadService
   let chatSettings: ChatSettingsStore
+  let peerProjects: PeerProjectStore
   let peerId: string
   let work: RemoteWork
   const notices: WaitNotice[] = []
@@ -80,6 +82,11 @@ describe('cross-host assembly in createRpcHandlers', () => {
     mkdirSync(repo, { recursive: true })
     execFileSync('git', ['init', '-q'], { cwd: repo })
     projects.remember([repo])
+    // The node declares this checkout so a bare dispatch resolves it (FR-03/HC-02); without the
+    // declaration the executor refuses every dispatch with project-missing.
+    peerProjects = new PeerProjectStore(path.join(root, 'peer-projects.json'))
+    await peerProjects.load()
+    await peerProjects.set([repo])
     squadStore = new SquadStore(db)
     peerStore = new PeerStore(db, () => now)
     worksStore = new RemoteWorkStore(db, () => now)
@@ -179,7 +186,9 @@ describe('cross-host assembly in createRpcHandlers', () => {
     withPairPusher,
     undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
     undefined,
-    withPeerConnect
+    withPeerConnect,
+    undefined,
+    peerProjects
   )
 
   // A connection claimed as the paired peer's (system.hello ran claim already).

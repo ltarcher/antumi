@@ -53,13 +53,14 @@ afterEach(() => {
 // its rows are, each of which is then in settings-rows.test.ts.
 const COMPUTER = ['Appearance', 'Pet', 'Keyboard shortcuts', 'Runtime location', 'Voice input', 'Support & feedback']
 const HOST = [
-  'External agents', 'Accounts', 'Model providers', 'Run & permissions', 'Plugins', 'Task sources', 'Knowledge base',
+  'Cross-host nodes', 'External agents', 'Accounts', 'Model providers', 'Run & permissions', 'Plugins', 'Task sources', 'Knowledge base',
   'Phone', 'Web access', 'Skills', 'MCP', 'Transfer settings', 'Debug'
 ]
 const MIXED = ['Quota', 'Notifications', 'General', 'Chats', 'Project', 'Browser', 'Updates']
 
 const OWN = 'class="this-computer-mark"'
 const sectionOf: Record<string, string> = {
+  'Cross-host nodes': 'peers',
   Appearance: 'appearance', Pet: 'pet', 'Keyboard shortcuts': 'keyboard-shortcuts', 'Runtime location': 'backend-location', 'Voice input': 'voice', 'Support & feedback': 'support',
   'External agents': 'agents', Accounts: 'accounts', 'Model providers': 'model-providers', 'Run & permissions': 'run-permissions', Plugins: 'plugins', 'Task sources': 'sources',
   'Knowledge base': 'knowledge', Phone: 'mobile', 'Web access': 'web-access', Skills: 'skills', MCP: 'mcp', 'Transfer settings': 'config-transfer', Debug: 'debug',
