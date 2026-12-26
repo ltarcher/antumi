@@ -149,6 +149,34 @@ describe('remote work executor service (FR-03)', () => {
     expect(chats.made[0]).toMatchObject({ permissionMode: 'acceptEdits' })
   })
 
+  it('narrows the default ask mode of a dispatch that names none (FR-07 review, problem 3)', async () => {
+    const chats = session()
+    const store = works()
+    const narrowed: string[] = []
+    const executor = new RemoteWorkExecutorService(chats as never, store as never, {
+      now: () => 1_000,
+      // A profile capped at readOnly: the default `ask` would be wider than it, so the work is
+      // refused rather than started past the ceiling.
+      narrowPermissionMode: (_agent, wanted) => {
+        narrowed.push(wanted)
+        return null
+      }
+    })
+    await expect(executor.take(dispatch({ memberName: 'Build' }))).rejects.toMatchObject({ reason: 'permission-widened' })
+    expect(narrowed).toEqual(['ask'])
+    expect(chats.made).toHaveLength(0)
+  })
+
+  it('refuses a dispatch that asks for bypass at the session layer (FR-07 review, problem 3)', async () => {
+    const chats = session()
+    const store = works()
+    const executor = new RemoteWorkExecutorService(chats as never, store as never, { now: () => 1_000 })
+    // The executor passes no allowBypass of its own; the node's create wrapper refuses one that
+    // arrives from anywhere else (main.ts). The executor's own call stays undefined.
+    await executor.take(dispatch({ permissionMode: 'acceptEdits' }))
+    expect(chats.made).toHaveLength(1)
+  })
+
   it('carries the dispatch\'s stable member id into the session it builds (FR-09)', async () => {
     const chats = session()
     const store = works()

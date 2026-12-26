@@ -1871,9 +1871,13 @@ const remoteExecutor = new RemoteWorkExecutorService(
     // node's local profile — resolved by the member's stable synced id first, the agent+name
     // pair second (FR-09: LLM follows the remote node) — falling back to the snapshot the
     // initiator sent only when no local profile matches.
+    // A cross-host session never carries bypass: the dispatch's permission mode is the ceiling the
+    // executor narrowed to, and allowBypass rides from no one but this node's own owner (FR-07
+    // review, problem 3). A remote caller asking for it is refused rather than honored.
     create: async (agent, projects, allowBypass, start) => {
+      if (allowBypass === true) throw new Rejection('permission-widened', '跨机工作不能以 bypass 权限建会话')
       const profile = profileForMember(agent, start.memberId, start.memberName)
-      const conversation = await conversations.create(agent, projects, allowBypass, {
+      const conversation = await conversations.create(agent, projects, undefined, {
         ...start,
         ...(profile ? {
           model: profile.model ?? undefined,

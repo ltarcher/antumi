@@ -1,5 +1,5 @@
-import type { AgentKind, ChatItem, ChatPermissionMode, GitFacts, RemoteWorkDispatch } from '@antumi/protocol'
-import { DEFAULT_QUEUE_TIMEOUT_MS, isAgentKind } from '@antumi/protocol'
+import type { AgentKind, ChatItem, GitFacts, RemoteWorkDispatch } from '@antumi/protocol'
+import { ChatPermissionMode, DEFAULT_QUEUE_TIMEOUT_MS, isAgentKind } from '@antumi/protocol'
 import { readRemoteWorkGitFacts } from './delegation-worktree'
 import { createRemoteWorkBranch, remoteWorkBranch } from './remote-work-branch'
 import { Rejection } from './rejection'
@@ -258,11 +258,16 @@ export class RemoteWorkExecutorService {
     if (agent === undefined) throw new Rejection('agent-missing', '这项工作没有指明智能体，无法在本节点受理')
     // FR-07/FR-09/HC-05: the executor's own permission ceiling decides; a dispatch may never widen
     // what this node's agent profile allows. No narrower mode means the work cannot start here.
-    let permissionMode = dispatch.permissionMode ?? undefined
-    if (permissionMode && this.options.narrowPermissionMode) {
-      const narrowed = this.options.narrowPermissionMode(agent, permissionMode, dispatch.memberName, dispatch.memberId)
+    // A dispatch that names no mode still goes through the ceiling: the session would otherwise open
+    // in the default `ask` un-narrowed, past a profile capped narrower (FR-07 review, problem 3).
+    const wanted = ChatPermissionMode.safeParse(dispatch.permissionMode ?? 'ask')
+    let permissionMode: string | undefined
+    if (wanted.success && this.options.narrowPermissionMode) {
+      const narrowed = this.options.narrowPermissionMode(agent, wanted.data, dispatch.memberName, dispatch.memberId)
       if (!narrowed) throw new Rejection('permission-widened', '这项工作要求的权限超过本机智能体的权限上限')
       permissionMode = narrowed
+    } else if (dispatch.permissionMode) {
+      permissionMode = dispatch.permissionMode
     }
     // Read the branch before creating the work branch, so the first message names where the work
     // started from (FR-03). An older caller without a work id stays on the current branch (FR-08).
