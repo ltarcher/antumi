@@ -1,7 +1,7 @@
 import { realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { defineConfig } from 'vitest/config'
+import { defineConfig, type UserConfig } from 'vitest/config'
 
 const tempParent = path.dirname(realpathSync(tmpdir()))
 // Git compares forward slashes on Windows even when an inherited empty entry disables normalization.
@@ -11,7 +11,9 @@ const gitCeilings = tempParent === path.parse(tempParent).root || tempParent.inc
   ? undefined
   : [process.env.GIT_CEILING_DIRECTORIES, gitTempParent].filter(Boolean).join(path.delimiter)
 
-export default defineConfig({
+// Shared by the root config and packages/desktop/vitest.config.ts so running vitest from either
+// directory uses the same JSX transform, environment and Git temp-directory settings.
+export const baseConfig: UserConfig = {
   esbuild: { jsx: 'automatic' },
   test: {
     include: ['packages/*/src/**/*.test.ts', 'packages/desktop/scripts/**/*.test.mjs', 'packages/harmony/test/**/*.test.ts'],
@@ -21,4 +23,6 @@ export default defineConfig({
     // give those integration tests time to finish without relaxing their assertions.
     ...(process.platform === 'win32' ? { maxWorkers: 4, testTimeout: 30_000, hookTimeout: 30_000 } : {})
   }
-})
+}
+
+export default defineConfig(baseConfig)

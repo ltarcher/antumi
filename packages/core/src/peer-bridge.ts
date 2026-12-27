@@ -13,6 +13,11 @@ import {
 } from '../../protocol/src/node/peer-wire'
 import { Rejection } from './rejection'
 
+// A channel that sends rpc before the link opens or before the pairing is decided must not grow
+// the held queues without bound: an unpaired channel could otherwise exhaust this process's memory
+// while the owner has not answered the pairing request.
+const MAX_HELD_FRAMES = 256
+
 // The peer bridge the initiator starts on the peer's machine over ssh (docs/PRD 跨主机智能体团队,
 // FR-01; work/design-T9b §3). It reads its config as the first line of stdin, answers the pairing
 // handshake on stdout, and from then on relays rpc frames to the local core over loopback
@@ -347,10 +352,18 @@ export class PeerBridge {
     const rpc = z.object({ rpc: z.object({ jsonrpc: z.literal('2.0'), id: z.number(), method: z.string(), params: z.unknown().optional() }) }).safeParse(payload)
     if (!rpc.success) return
     if (!this.link) {
+      if (this.waiting.length >= MAX_HELD_FRAMES) {
+        this.fail(new Error('too many rpc frames before the link opened'))
+        return
+      }
       this.waiting.push(JSON.stringify(rpc.data.rpc))
       return
     }
     if (!this.paired) {
+      if (this.unpaired.length >= MAX_HELD_FRAMES) {
+        this.fail(new Error('too many rpc frames before the pairing was decided'))
+        return
+      }
       this.unpaired.push(JSON.stringify(rpc.data.rpc))
       return
     }

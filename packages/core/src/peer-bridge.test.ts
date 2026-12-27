@@ -55,6 +55,14 @@ function writeConfig(stdin: PassThrough, text: string, ...frames: { type: number
   stdin.write(Buffer.concat([Buffer.from(text + '\n', 'utf8'), ...frames.map((frame) => encodeFrame(frame))]))
 }
 
+// A burst of rpc frames, one per id, to test the held-queue cap.
+function rpcBurst(count: number) {
+  return Array.from({ length: count }, (_, index) => ({
+    type: PEER_WIRE_RPC,
+    payload: { rpc: { jsonrpc: '2.0', id: index + 1, method: 'remoteWorks.dispatch', params: {} } }
+  }))
+}
+
 // Collects the frames the bridge writes to stdout.
 function collect(stdout: PassThrough): { type: number; payload: unknown }[] {
   const seen: { type: number; payload: unknown }[] = []
@@ -582,6 +590,72 @@ describe('PeerBridge link claim (FR-07/FR-10)', () => {
     releaseClaim?.()
     await vi.waitFor(() => expect(sent.some((frame) => frame.includes('remoteWorks.dispatch'))).toBe(true))
     await vi.waitFor(() => expect(seen.some((frame) => frame.type === PEER_WIRE_RPC)).toBe(true))
+    await bridge.stop()
+  })
+
+  it('caps frames held before the link opens and stops the bridge', async () => {
+    seedHome()
+    const stdin = new PassThrough()
+    const stdout = new PassThrough()
+    collect(stdout)
+    let connected: () => void = () => {}
+    const connectCalled = new Promise<void>((resolve) => { connected = resolve })
+    const bridge = new PeerBridge({
+      stdin, stdout, protocolVersion: 20,
+      connect: () => { connected(); return new Promise(() => {}) }
+    })
+    const reasonRef: { value: Error | null } = { value: null }
+    void bridge.stopped.then((value) => { reasonRef.value = value })
+    // Let the config line register the stdin listener while the link stays open; one more than the
+    // 256-frame cap must then close the bridge instead of growing the queue further.
+    stdin.write(configText() + '\n')
+    await connectCalled
+    stdin.write(Buffer.concat(rpcBurst(257).map((frame) => encodeFrame(frame))))
+    await vi.waitFor(() => expect(reasonRef.value).toBeInstanceOf(Error))
+    expect(reasonRef.value?.message).toContain('before the link opened')
+    await bridge.stop()
+  })
+
+  it('caps frames held before the pairing is decided and stops the bridge', async () => {
+    seedHome()
+    const stdin = new PassThrough()
+    const stdout = new PassThrough()
+    const seen = collect(stdout)
+    const sent: string[] = []
+    const local = linkAnswering('paired', sent)
+    let releaseClaim: (() => void) | undefined
+    const claimReleased = new Promise<void>((resolve) => { releaseClaim = resolve })
+    const bridge = new PeerBridge({
+      stdin, stdout, protocolVersion: 20,
+      connect: async () => ({
+        send: (frame: string) => {
+          sent.push(frame)
+          let call: { method?: string; id?: number } | null = null
+          try { call = JSON.parse(frame) } catch { return }
+          if (call?.method === 'peers.answer' && typeof call.id === 'number') {
+            setTimeout(() => local.receive(JSON.stringify({
+              jsonrpc: '2.0', id: call.id,
+              result: { id: 'req-1', name: 'Laptop', target: 'me@laptop', autoAccept: false, nodeId: 'node-a', publicKeyFingerprint: 'fp-a', direction: 'inbound', status: 'paired', revokedAt: null, lastContactAt: 0, createdAt: 0, bridgePath: null }
+            })), 5)
+          } else if (call?.method === 'system.hello') {
+            claimReleased.then(() => {
+              if (typeof call?.id === 'number') local.receive(JSON.stringify({ jsonrpc: '2.0', id: call.id, result: { ok: true } }))
+            })
+          }
+        },
+        close: () => {},
+        closed: local.closed,
+        onMessage: (handler: (frame: string) => void) => { local.receive = handler }
+      })
+    })
+    writeConfig(stdin, configText(), { type: PEER_WIRE_HELLO, payload: { hello: { ...initiator, pairing } } })
+    await vi.waitFor(() => expect(seen.some((frame) => frame.type === PEER_WIRE_PAIR_CONFIRM)).toBe(true))
+    const reasonRef: { value: Error | null } = { value: null }
+    void bridge.stopped.then((value) => { reasonRef.value = value })
+    stdin.write(Buffer.concat(rpcBurst(257).map((frame) => encodeFrame(frame))))
+    await vi.waitFor(() => expect(reasonRef.value).toBeInstanceOf(Error))
+    expect(reasonRef.value?.message).toContain('before the pairing was decided')
+    expect(sent.some((frame) => frame.includes('remoteWorks.dispatch'))).toBe(false)
     await bridge.stop()
   })
 })

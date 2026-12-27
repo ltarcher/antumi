@@ -1,13 +1,13 @@
 import { defineConfig } from 'vitest/config'
+import { baseConfig } from '../../vitest.config'
 
-// Running `vitest` from this package must not depend on the repository-root config:
-// vitest only looks for vitest.config/vite.config inside its root, so without this
-// file the JSX transform falls back to the classic runtime and component tests fail
-// with "React is not defined". The options mirror the root vitest.config.ts.
+// vitest only looks for vitest.config/vite.config inside its root, so running it from this
+// package needs a local config. Reuse the repository-root base config so the JSX transform,
+// environment and Git settings never drift; narrow `include` to this package's tests.
 export default defineConfig({
-  esbuild: { jsx: 'automatic' },
+  ...baseConfig,
   test: {
-    include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
-    environment: 'node'
+    ...baseConfig.test,
+    include: ['src/**/*.test.ts', 'src/**/*.test.tsx']
   }
 })

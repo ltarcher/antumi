@@ -1,7 +1,7 @@
 // The branch exchange of cross-host work (docs/PRD 跨主机智能体团队, FR-05, HC-01): the executor
-// commits to its own branch from the current HEAD and never pushes; the initiator fetches that
-// branch once into a temporary remote-tracking ref, so no worktree, HEAD, index or merge is touched
-// before the leader explicitly merges.
+// commits to its own branch in a dedicated worktree laid out from the current HEAD and never
+// pushes; the initiator fetches that branch once into a temporary remote-tracking ref. The user's
+// own checkout, HEAD, index and merge state stay untouched until the leader explicitly merges.
 
 // A branch name derived only from ids, so no repository name or user text ever rides in a ref.
 export function remoteWorkBranch(squadRunId: string, workId: string): string {

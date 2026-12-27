@@ -1303,7 +1303,9 @@ export function createRpcHandlers(
     // Revoking a pairing (FR-01/FR-09/MC-04): the live pair's sync state is cleared, the record
     // goes revoked, and — when the operator gave the far node's password — this machine's public
     // key is removed from that node's authorized_keys too, so a revoked pairing leaves no key
-    // standing in (FR-07 review, problem 5). The removal is best-effort: a node that cannot be
+    // standing in (FR-07 review, problem 5). The key can already be installed while the pairing is
+    // still pending (disconnected), so every non-revoked record is cleaned up; an already revoked
+    // record was handled when it was revoked. The removal is best-effort: a node that cannot be
     // reached or refuses the password never blocks the revoke; the outcome rides the audit trail.
     'peers.remove': async ({ id, password }, connection) => {
       if (connection.peer) throw new Rejection('not-allowed', '该方法不在跨机白名单内')
@@ -1312,7 +1314,7 @@ export function createRpcHandlers(
       // revoked and a request that never paired has nothing to drop (FR-01/FR-09).
       if (held.status === 'paired' && onPeerRemoved) await onPeerRemoved(id, held.nodeId)
       peerService().remove(id)
-      if (password && held.status === 'paired') {
+      if (password && held.status !== 'revoked') {
         try {
           await removePeerKey(held.target, password, nodePeerKeyHost())
           peerService().recordAudit('peer_key_cleanup', id, { target: held.target, result: 'removed' })

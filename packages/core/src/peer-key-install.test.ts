@@ -10,7 +10,7 @@ import { remoteCommandFor, windowsPowerShellCommand } from './peer-ssh'
 type Spawned = { file: string; args: string[]; options: SpawnOptions }
 
 // Extra over what a host holds: the stderr the fake ssh answers with, and so its exit code.
-type FakeHostOver = Partial<PeerKeyHost> & { spawnStderr?: string }
+type FakeHostOver = Partial<PeerKeyHost> & { spawnStderr?: string; spawnStdout?: string }
 
 function fakeChild(stderr = '', stdout = ''): ChildProcess {
   const child = new PassThrough() as unknown as ChildProcess
@@ -65,7 +65,7 @@ function fakeHost(over: FakeHostOver = {}): PeerKeyHost & { spawned: Spawned[]; 
         const f = args.includes('-t') && args.includes('-f') ? args[args.indexOf('-f') + 1] ?? '' : ''
         if (f) written.set(`${f}.pub`, 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample me@here\n')
       }
-      return fakeChild(over.spawnStderr ?? '', 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample me@here')
+      return fakeChild(over.spawnStderr ?? '', over.spawnStdout ?? 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample me@here')
     },
     ...over
   }
@@ -220,7 +220,7 @@ describe('installPeerKey', () => {
 
 describe('removePeerKey', () => {
   it('removes this machine key from the far node with one passworded ssh run', async () => {
-    const host = fakeHost()
+    const host = fakeHost({ spawnStdout: 'ANTUMI_KEY_REMOVED' })
     host.written.set('/home/me/.ssh/antumi_ed25519', '-----BEGIN OPENSSH PRIVATE KEY-----')
     host.written.set('/home/me/.ssh/antumi_ed25519.pub', 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample me@here\n')
     await removePeerKey('dev@10.0.0.2', 'secret-pass', host)
@@ -273,6 +273,15 @@ describe('removePeerKey', () => {
     await expect(removePeerKey('-oProxyCommand=evil', 'pw', host)).rejects.toMatchObject({ reason: 'ssh-bad-destination' })
     expect(host.spawned).toEqual([])
     expect(host.removed).toEqual([])
+  })
+
+  it('does not report success when a zero-exit run produced no removal marker', async () => {
+    // A far shell that exits 0 without running either script proves nothing about the key.
+    const host = fakeHost()
+    host.written.set('/home/me/.ssh/antumi_ed25519', '-----BEGIN OPENSSH PRIVATE KEY-----')
+    host.written.set('/home/me/.ssh/antumi_ed25519.pub', 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample me@here\n')
+    await expect(removePeerKey('dev@10.0.0.2', 'pw', host)).rejects.toMatchObject({ reason: 'peer-key-remove' })
+    expect(host.spawned.filter((run) => run.file === '/usr/bin/ssh')).toHaveLength(2)
   })
 
   it('reports what the far node answered when the removal failed on its side', async () => {

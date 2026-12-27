@@ -537,6 +537,24 @@ describe('squads.dispatch cross-host reroute', () => {
     removePeerKeyMock.mockClear()
   })
 
+  it('cleans the installed key when a pending pairing is revoked with a password', async () => {
+    // installKey can succeed before the owner confirms the pairing, so the record is still
+    // disconnected while the far node already holds this machine's public key.
+    const pending = peerService.add({ name: 'Pending', target: 'dev@pending-box', autoAccept: false })
+    expect(pending.status).toBe('disconnected')
+    removePeerKeyMock.mockResolvedValueOnce(undefined)
+    const h = handlers(true)
+    const local = { attached: new Set(), watching: new Set(), browsing: new Set(), wiring: new Set(), usageKinds: new Set(), notify() {}, onClose: () => () => {} } as unknown as Connection
+    await h['peers.remove']({ id: pending.id, password: 'far-pass' }, local)
+    expect(removePeerKeyMock).toHaveBeenCalledTimes(1)
+    expect(removePeerKeyMock.mock.calls[0]?.[0]).toBe(pending.target)
+    expect(removePeerKeyMock.mock.calls[0]?.[1]).toBe('far-pass')
+    // A record that never paired is deleted outright, while its key-cleanup outcome stays in the trail.
+    expect(() => peerStore.get(pending.id)).toThrow(/节点不存在/)
+    expect(auditStore.list({ kind: 'peer_key_cleanup', peerId: pending.id })[0]?.data).toMatchObject({ result: 'removed', target: pending.target })
+    removePeerKeyMock.mockClear()
+  })
+
   it('keeps a failed key cleanup from blocking the revoke and records it (FR-07 review, problem 5)', async () => {
     const peer = peerService.list()[0]!
     removePeerKeyMock.mockRejectedValueOnce(new Rejection('ssh-unreachable', '无法连接远端节点，请确认网络与 SSH 配置'))

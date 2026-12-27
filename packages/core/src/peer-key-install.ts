@@ -338,7 +338,10 @@ export async function removePeerKey(destination: string, password: string, host:
   const { run: runOnce, done } = passwordedRun(host, destination, password)
   try {
     const first = await runOnce(remoteCommand(['sh', '-c', removeScript(key.line)]))
-    if (first.code === 0) return
+    // A zero exit with no marker is not proof of a removal: the far shell may have exited 0
+    // without running the script. Fall through like a non-POSIX shell, and fail if the Windows
+    // script proves nothing either.
+    if (first.code === 0 && (first.stdout.includes('ANTUMI_KEY_REMOVED') || first.stdout.includes('ANTUMI_KEY_ABSENT'))) return
     const decisive = decisiveFailure(first.stderr)
     if (decisive) throw decisive
     // The far shell never ran the POSIX script: it is probably cmd or PowerShell. Ask PowerShell,
